@@ -1,0 +1,23 @@
+# Extra values for a Rancher server whose certificate comes from a private CA,
+# such as the one Rancher generates for itself by default. Dex then trusts that
+# CA besides the public ones in its image. Use it after values.yaml:
+#   helm upgrade --install dex ... -f values.yaml -f private-ca-values.yaml
+# It expects the ConfigMap `rancher-ca`, key ca.crt, in Dex's namespace.
+env:
+  # Go reads every certificate in this directory, in addition to the image's
+  # own CA bundle.
+  SSL_CERT_DIR: /etc/rancher-ca
+# Helm replaces lists as a whole, so the `tmp` entries repeat values.yaml.
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 16Mi
+  - name: rancher-ca
+    configMap:
+      name: rancher-ca
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+  - name: rancher-ca
+    mountPath: /etc/rancher-ca
+    readOnly: true

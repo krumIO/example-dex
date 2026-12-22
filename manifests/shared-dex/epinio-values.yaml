@@ -1,0 +1,54 @@
+# Epinio chart 1.14.5 (https://epinio.github.io/helm-charts). Only the values
+# for its login. Epinio's server works with its own Dex, the one this chart
+# deploys (issuer https://auth.<global.domain>), so Epinio keeps that Dex and
+# points its only connector at the shared Dex instead of at Rancher.
+global:
+  domain: apps.example.com
+
+ingress:
+  ingressClassName: traefik
+
+dex:
+  # One connector: the shared Dex, where Epinio is the static client `epinio`.
+  # Its secret is $SHARED_DEX_CLIENT_SECRET, from the Secret dex-shared-oidc.
+  connectors:
+    - type: oidc
+      id: shared-dex
+      name: Rancher
+      config:
+        issuer: https://dex.example.com
+        clientID: epinio
+        clientSecret: $SHARED_DEX_CLIENT_SECRET
+        redirectURI: https://auth.apps.example.com/callback
+        scopes:
+          - profile
+          - groups
+        insecureEnableGroups: true
+        getUserInfo: true
+        # Rancher issues no email claim, and Epinio names its users by email:
+        # use the display name that Rancher puts in `name`.
+        claimMapping:
+          email: name
+        # Epinio's CLI asks for offline_access, and for that request this
+        # connector would send prompt=consent, which makes the shared Dex show
+        # its approval screen despite skipApprovalScreen. Send no prompt.
+        promptType: ""
+  envFrom:
+    - secretRef:
+        name: dex-shared-oidc
+  # Epinio roles for groups from that connector. The group IDs are Rancher's
+  # group principals, passed on unchanged by both Dex instances. Users in no
+  # mapped group get Epinio's default `user` role.
+  rolesMapping:
+    - connectorId: shared-dex
+      groups:
+        - id: "github_team://TEAM_ID"
+          roles:
+            - admin
+  # No local Dex users: without this list the chart adds admin@epinio.io and
+  # epinio@epinio.io with the password `password`.
+  enablePasswordDB: false
+  staticPasswords: []
+  # Dex reads its config only at start. Bump this when connectors change.
+  podAnnotations:
+    example.com/dex-config-rev: "1"

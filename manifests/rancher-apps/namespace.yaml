@@ -1,0 +1,10 @@
+# Dex's namespace, created before the install so the Pod Security admission
+# controller enforces the `restricted` profile on Dex's pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dex
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted

@@ -1,0 +1,40 @@
+# Rancher's `neuvector` chart, 110.0.5+up2.12.0 for Rancher 2.15 or
+# 111.0.0+up2.12.0 for Rancher 2.16 (both NeuVector 5.7.0). Only the values
+# that differ from the chart's defaults, and those Rancher Apps would inject.
+
+# Rancher Apps fills these in for Rancher single sign-on (the NeuVector link in
+# Rancher's cluster menu). Fleet and plain Helm do not, so set them here.
+global:
+  cattle:
+    url: https://rancher.example.com
+    # The downstream cluster's ID in Rancher (c-xxxxx), as in its Rancher URL.
+    clusterName: c-xxxxx
+
+# Empty on purpose: create the Secret neuvector-bootstrap-secret out of band
+# (see the how-to guide) so the admin's first password is never in git.
+bootstrapPassword: ""
+
+# The console serves HTTPS on its own. With `traefik`, the chart annotates the
+# manager Service with serversscheme https and creates a ServersTransport, so
+# Traefik can reach it. Use `nginx` with ingress-nginx.
+ingressController: traefik
+
+controller:
+  ranchersso:
+    enabled: true
+  # Off: the controller reads oidcinitcfg.yaml from the Secret neuvector-secret,
+  # which the chart's projected volume mounts when it exists
+  # (neuvector-config/externalsecret-neuvector-secret.yaml).
+  secret:
+    enabled: false
+
+manager:
+  ingress:
+    enabled: true
+    # The console host. It must match the redirect URI of the `neuvector`
+    # client in NeuVector's Dex (dex/values.yaml).
+    host: neuvector.example.com
+    ingressClassName: traefik
+    path: /
+    tls: true
+    secretName: neuvector-tls

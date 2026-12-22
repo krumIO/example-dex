@@ -1,0 +1,41 @@
+# Test-only stand-in for Rancher's OIDC provider, run by validate.sh.
+# Like Rancher (pkg/oidc/provider/authorize.go and token.go), it refuses an
+# authorization request without an S256 code challenge, requires the client
+# secret at the token endpoint, and issues a `groups` claim only when the
+# client asks for the `groups` scope. Group names use Rancher's principal
+# format. The user is Dex's example user, whose password is `password`.
+issuer: http://127.0.0.1:5560/oidc
+storage:
+  type: memory
+oauth2:
+  skipApprovalScreen: true
+  pkce:
+    enforce: true
+    codeChallengeMethodsSupported:
+      - S256
+enablePasswordDB: true
+staticPasswords:
+  - email: admin@example.com
+    # bcrypt hash of "password", from Dex's own examples
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: admin
+    name: Example Admin
+    userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
+    groups:
+      - github_team://TEAM_ID
+      - github_org://ORG_ID
+staticClients:
+  # The OIDCClient Dex logs in with. The bridge under test always listens on
+  # 127.0.0.1:5556, and the chained Dex of manifests/shared-dex on 127.0.0.1:5557.
+  - idEnv: RANCHER_OIDC_CLIENT_ID
+    secretEnv: RANCHER_OIDC_CLIENT_SECRET
+    name: Dex
+    redirectURIs:
+      - http://127.0.0.1:5556/callback
+  # A client with no PKCE, standing in for NeuVector 5.7.0 pointed straight
+  # at Rancher. validate.sh expects this login to fail.
+  - id: no-pkce-app
+    secretEnv: NO_PKCE_APP_SECRET
+    name: App without PKCE
+    redirectURIs:
+      - http://127.0.0.1:9000/callback

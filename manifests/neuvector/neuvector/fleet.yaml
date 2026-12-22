@@ -1,0 +1,37 @@
+# Rancher's NeuVector chart, delivered by Fleet. Release names match a Rancher
+# Apps install (neuvector, neuvector-crd), so the Rancher UI shows the app.
+name: neuvector
+defaultNamespace: cattle-neuvector-system
+namespaceLabels:
+  pod-security.kubernetes.io/enforce: privileged
+labels:
+  service: neuvector
+  component: helm
+helm:
+  # From Rancher's OCI registry directly. The charts.rancher.io index points at
+  # OCI tags spelled with `_` in place of `+`, which Fleet rejects as a version
+  # mismatch.
+  repo: oci://registry.suse.com/rancher/catalog/neuvector
+  version: 110.0.5+up2.12.0
+  releaseName: neuvector
+  valuesFiles:
+    - values.yaml
+# Fleet renders the chart, then runs kustomize on the result (kustomize.dir):
+# the chart has no hostAliases value for the controller.
+kustomize:
+  dir: kustomize
+dependsOn:
+  # ../neuvector-crd: the CRDs must exist before the chart.
+  - selector:
+      matchLabels:
+        service: neuvector
+        component: crd
+  - selector:
+      matchLabels:
+        service: neuvector
+        component: config
+  # The controller fetches the issuer's discovery document when it starts.
+  - selector:
+      matchLabels:
+        service: neuvector
+        component: dex

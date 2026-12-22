@@ -1,0 +1,9 @@
+# Local secrets and keys. Never commit them.
+*.env
+*.pem
+*service-account*.json
+# Helm and Fleet output
+*.tgz
+# Python bytecode embeds local paths
+__pycache__/
+*.pyc

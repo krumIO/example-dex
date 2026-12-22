@@ -1,0 +1,36 @@
+# OpenEverest chart `openeverest` 1.18.0 (https://openeverest.io/helm-charts/).
+# Only the values this example sets.
+#
+# server.oidc and server.rbac are applied at install only: the chart renders the
+# everest-settings and everest-rbac ConfigMaps when .Release.IsInstall and
+# keeps them afterward. To change them on a running install, edit the
+# ConfigMaps and restart everest-server (see the how-to guide).
+server:
+  oidc:
+    issuerUrl: https://everest-dex.example.com
+    clientId: openeverest
+    scopes:
+      - openid
+      - profile
+      - email
+      - groups
+  rbac:
+    enabled: true
+    # Casbin policy. `admin` is OpenEverest's built-in user; the group is a
+    # Rancher group principal, passed on unchanged by Dex.
+    policy: |
+      g, admin, role:admin
+      g, github_team://TEAM_ID, role:admin
+
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  hosts:
+    - host: everest.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: everest-tls
+      hosts:
+        - everest.example.com

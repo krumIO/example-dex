@@ -1,0 +1,28 @@
+# Dex for the tutorial docs/tutorials/a-first-login-through-dex.md: plain HTTP on
+# 127.0.0.1, run in podman. Its upstream is validation/fake-rancher.yaml, a second
+# Dex that stands in for Rancher's OIDC provider. Not for a cluster.
+issuer: http://127.0.0.1:5556
+storage:
+  type: memory
+oauth2:
+  skipApprovalScreen: true
+connectors:
+  - type: oidc
+    id: rancher
+    name: Rancher
+    config:
+      issuer: http://127.0.0.1:5560/oidc
+      clientID: $RANCHER_OIDC_CLIENT_ID
+      clientSecret: $RANCHER_OIDC_CLIENT_SECRET
+      redirectURI: http://127.0.0.1:5556/callback
+      pkceChallenge: S256
+      scopes:
+        - profile
+        - groups
+      insecureEnableGroups: true
+staticClients:
+  - id: login-check
+    name: Login check
+    public: true
+    redirectURIs:
+      - http://127.0.0.1:8000/callback
