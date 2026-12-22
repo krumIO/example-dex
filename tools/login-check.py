@@ -7,7 +7,7 @@ http://127.0.0.1:8000/callback, exchanges the code at the issuer's token
 endpoint, and prints the ID token's claims. It verifies nothing cryptographically:
 it shows what the issuer put in the token.
 
-Register the client in Dex first (the scenarios call it `login-check`):
+Register the client in Dex first (the values files call it `login-check`):
 
     staticClients:
       - id: login-check

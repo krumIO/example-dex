@@ -1,0 +1,143 @@
+# Dex chart 0.26.0 (https://charts.dexidp.io), Dex v2.46.1.
+# The values of manifests/rancher-apps plus two app clients: a confidential one and a public
+# (browser) one, with the CORS setting the public client needs.
+#
+# Replace before installing:
+#   dex.example.com       the host name Dex is served on (issuer, callback, ingress)
+#   rancher.example.com   your Rancher server URL
+#   app.example.com       the confidential app, spa.example.com the browser app
+# No secret is in this file. Dex reads them from the environment, from the
+# Secrets `dex-rancher-oidc` and `dex-clients` (see the how-to guide).
+
+image:
+  repository: ghcr.io/dexidp/dex
+  # Distroless variant: no shell or package manager. The digest pins the
+  # multi-architecture image index of the v2.46.1-distroless tag.
+  tag: v2.46.1-distroless@sha256:db30f7d5bcc837e8b903209a3783c751f38f480309833ec906010918ff6c4002
+
+config:
+  # The URL browsers and apps use. Every endpoint in the discovery document
+  # derives from it, and apps compare it with the `iss` claim of every token.
+  issuer: https://dex.example.com
+  # Nothing stored outlives a restart: signing keys and pending logins are
+  # recreated. Apps that keep their own session after login are unaffected.
+  # Use `kubernetes` storage for more than one replica (manifests/shared-dex).
+  storage:
+    type: memory
+  oauth2:
+    skipApprovalScreen: true
+  # Rancher is the only way in, so Dex sends the browser straight to it.
+  enablePasswordDB: false
+  connectors:
+    - type: oidc
+      id: rancher
+      name: Rancher
+      config:
+        issuer: https://rancher.example.com/oidc
+        # Dex expands $VARS in connector config (DEX_EXPAND_ENV, on by default).
+        clientID: $RANCHER_OIDC_CLIENT_ID
+        clientSecret: $RANCHER_OIDC_CLIENT_SECRET
+        # Must be the issuer followed by /callback.
+        redirectURI: https://dex.example.com/callback
+        # Rancher refuses an authorization request without an S256 challenge.
+        pkceChallenge: S256
+        # Dex adds `openid` itself. `groups` needs the OIDCClient's spec.scopes.
+        scopes:
+          - profile
+          - groups
+        insecureEnableGroups: true
+        getUserInfo: true
+  # CORS for browser apps: Dex answers cross-origin requests to its discovery,
+  # token, keys and userinfo endpoints only from these origins. A browser app
+  # talks to Dex, never to Rancher, so Rancher needs no CORS change.
+  web:
+    allowedOrigins:
+      - https://spa.example.com
+    # Request headers a browser may ask to send in a CORS preflight.
+    allowedHeaders:
+      - Authorization
+      - Content-Type
+  staticClients:
+    # Confidential: a server-side app that keeps a secret and exchanges the code
+    # itself. It may or may not send PKCE; Dex accepts both, and always uses
+    # PKCE toward Rancher.
+    - id: example-app
+      name: Example app
+      secretEnv: EXAMPLE_APP_SECRET
+      redirectURIs:
+        - https://app.example.com/oauth2/callback
+    # Public: a single-page app that runs in the browser, has no secret and
+    # must use PKCE. Its redirect URI must match exactly.
+    - id: example-spa
+      name: Example single-page app
+      public: true
+      redirectURIs:
+        - https://spa.example.com/callback
+    # A public client for tools/login-check.py, to test a login end to end.
+    # Remove it once real apps are registered.
+    - id: login-check
+      name: Login check
+      public: true
+      redirectURIs:
+        - http://127.0.0.1:8000/callback
+
+# RANCHER_OIDC_CLIENT_ID and RANCHER_OIDC_CLIENT_SECRET, then
+# EXAMPLE_APP_SECRET. Not optional: the pod waits for both Secrets instead of
+# starting with empty secrets. Dex reads them only at start.
+envFrom:
+  - secretRef:
+      name: dex-rancher-oidc
+  - secretRef:
+      name: dex-clients
+
+# Memory storage never calls the Kubernetes API: no Role, ClusterRole or CRDs.
+rbac:
+  create: false
+
+# Pod Security Standard `restricted`. The image's USER is the name `dex`, which
+# the kubelet cannot check against runAsNonRoot, so the UID from the image's
+# /etc/passwd (1001) is set explicitly.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# The image's entrypoint renders the config with gomplate into /tmp before it
+# starts Dex, so /tmp must be writable when the root filesystem is not.
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 16Mi
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+
+ingress:
+  enabled: true
+  # Your ingress class. RKE2 clusters ship `traefik` or `nginx`.
+  className: traefik
+  hosts:
+    - host: dex.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: dex-tls
+      hosts:
+        - dex.example.com

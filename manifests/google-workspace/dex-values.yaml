@@ -1,0 +1,133 @@
+# Dex chart 0.26.0 (https://charts.dexidp.io), Dex v2.46.1, with Google
+# Workspace as the upstream identity provider, groups included.
+#
+# Replace before installing:
+#   dex.example.com             the host name Dex is served on
+#   example.com                 your Google Workspace domain
+#   dex-groups@example.com      the Workspace user the service account
+#                               impersonates to read groups
+# No secret is in this file: the OAuth client comes from the Secret
+# dex-google-oauth and the service account key from dex-google-service-account.
+
+image:
+  repository: ghcr.io/dexidp/dex
+  # Distroless variant: no shell or package manager. The digest pins the
+  # multi-architecture image index of the v2.46.1-distroless tag.
+  tag: v2.46.1-distroless@sha256:db30f7d5bcc837e8b903209a3783c751f38f480309833ec906010918ff6c4002
+
+config:
+  # The URL browsers and apps use. Every endpoint in the discovery document
+  # derives from it, and apps compare it with the `iss` claim of every token.
+  issuer: https://dex.example.com
+  # Nothing stored outlives a restart: signing keys and pending logins are
+  # recreated. Apps that keep their own session after login are unaffected.
+  # Use `kubernetes` storage for more than one replica (manifests/shared-dex).
+  storage:
+    type: memory
+  oauth2:
+    skipApprovalScreen: true
+  # Rancher is the only way in, so Dex sends the browser straight to it.
+  enablePasswordDB: false
+  connectors:
+    - type: google
+      id: google
+      name: Google
+      config:
+        clientID: $GOOGLE_CLIENT_ID
+        clientSecret: $GOOGLE_CLIENT_SECRET
+        # Must be the issuer followed by /callback, and listed as an authorized
+        # redirect URI on the OAuth client in Google Cloud.
+        redirectURI: https://dex.example.com/callback
+        # Only accounts of these Workspace domains may sign in. Dex checks the
+        # `hd` claim and passes the first domain to Google as a hint.
+        hostedDomains:
+          - example.com
+        # Google's ID token has no groups. Dex reads them from the Admin SDK
+        # Directory API, as a service account that impersonates a Workspace
+        # user through domain-wide delegation, with only the scope
+        # https://www.googleapis.com/auth/admin.directory.group.readonly.
+        serviceAccountFilePath: /etc/dex-google/service-account.json
+        domainToAdminEmail:
+          example.com: dex-groups@example.com
+        # Include the groups that contain the user's groups.
+        fetchTransitiveGroupMembership: true
+        # Optional: only members of these groups may sign in.
+        # groups:
+        #   - platform-admins@example.com
+  staticClients:
+    # A public client for tools/login-check.py, to test a login end to end.
+    # Remove it once real apps are registered.
+    - id: login-check
+      name: Login check
+      public: true
+      redirectURIs:
+        - http://127.0.0.1:8000/callback
+
+# GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, the OAuth client from Google
+# Cloud. Not optional: the pod waits for the Secret.
+envFrom:
+  - secretRef:
+      name: dex-google-oauth
+
+# Memory storage never calls the Kubernetes API: no Role, ClusterRole or CRDs.
+rbac:
+  create: false
+
+# Pod Security Standard `restricted`. The image's USER is the name `dex`, which
+# the kubelet cannot check against runAsNonRoot, so the UID from the image's
+# /etc/passwd (1001) is set explicitly. fsGroup gives that group read access
+# to the mounted service account key (mode 0440).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# The image's entrypoint renders the config with gomplate into /tmp before it
+# starts Dex, so /tmp must be writable when the root filesystem is not. The
+# service account key is a file, mounted read-only outside /etc/dex (the chart
+# mounts the config Secret there).
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 16Mi
+  - name: google-service-account
+    secret:
+      secretName: dex-google-service-account
+      defaultMode: 0440
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+  - name: google-service-account
+    mountPath: /etc/dex-google
+    readOnly: true
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+
+ingress:
+  enabled: true
+  # Your ingress class. RKE2 clusters ship `traefik` or `nginx`.
+  className: traefik
+  hosts:
+    - host: dex.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: dex-tls
+      hosts:
+        - dex.example.com

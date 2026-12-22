@@ -1,0 +1,153 @@
+# Dex chart 0.26.0 (https://charts.dexidp.io), Dex v2.46.1: one Dex shared by
+# NeuVector, OpenEverest and Epinio. One issuer, one Rancher connector, one
+# static client per app.
+#
+# Replace before installing:
+#   dex.example.com            the host name Dex is served on
+#   rancher.example.com        your Rancher server URL
+#   neuvector.example.com      NeuVector's console
+#   everest.example.com        OpenEverest's UI
+#   auth.apps.example.com      Epinio's own Dex (auth.<Epinio's global.domain>)
+# No secret is in this file: see the Secrets step in the how-to guide.
+
+image:
+  repository: ghcr.io/dexidp/dex
+  # Distroless variant: no shell or package manager. The digest pins the
+  # multi-architecture image index of the v2.46.1-distroless tag.
+  tag: v2.46.1-distroless@sha256:db30f7d5bcc837e8b903209a3783c751f38f480309833ec906010918ff6c4002
+
+config:
+  # The URL browsers and apps use. Every endpoint in the discovery document
+  # derives from it, and apps compare it with the `iss` claim of every token.
+  issuer: https://dex.example.com
+  # State in Kubernetes custom resources, shared by both replicas and kept
+  # across restarts. With memory storage each replica would sign tokens with
+  # its own keys and serve only those keys, so an app could fetch keys from one
+  # replica that cannot verify a token from the other. Dex creates its CRDs
+  # when it first starts.
+  storage:
+    type: kubernetes
+    config:
+      inCluster: true
+  oauth2:
+    skipApprovalScreen: true
+  # Rancher is the only way in, so Dex sends the browser straight to it.
+  enablePasswordDB: false
+  connectors:
+    - type: oidc
+      id: rancher
+      name: Rancher
+      config:
+        issuer: https://rancher.example.com/oidc
+        # Dex expands $VARS in connector config (DEX_EXPAND_ENV, on by default).
+        clientID: $RANCHER_OIDC_CLIENT_ID
+        clientSecret: $RANCHER_OIDC_CLIENT_SECRET
+        # Must be the issuer followed by /callback.
+        redirectURI: https://dex.example.com/callback
+        # Rancher refuses an authorization request without an S256 challenge.
+        pkceChallenge: S256
+        # Dex adds `openid` itself. `groups` needs the OIDCClient's spec.scopes.
+        scopes:
+          - profile
+          - groups
+        insecureEnableGroups: true
+        getUserInfo: true
+  # OpenEverest's UI calls Dex from the browser.
+  web:
+    allowedOrigins:
+      - https://everest.example.com
+    # Request headers a browser may ask to send in a CORS preflight.
+    allowedHeaders:
+      - Authorization
+      - Content-Type
+  staticClients:
+    # NeuVector's controller: confidential, no PKCE (manifests/neuvector).
+    - id: neuvector
+      name: NeuVector
+      secretEnv: NEUVECTOR_CLIENT_SECRET
+      redirectURIs:
+        - https://neuvector.example.com/openId_auth
+    # OpenEverest's UI: public, PKCE (manifests/openeverest).
+    - id: openeverest
+      name: OpenEverest
+      public: true
+      redirectURIs:
+        - https://everest.example.com/login-callback
+      postLogoutRedirectURIs:
+        - https://everest.example.com
+    # Epinio's own Dex, which logs in here through an oidc connector
+    # (epinio-values.yaml): confidential, Dex to Dex.
+    - id: epinio
+      name: Epinio
+      secretEnv: EPINIO_CLIENT_SECRET
+      redirectURIs:
+        - https://auth.apps.example.com/callback
+
+# RANCHER_OIDC_CLIENT_ID and RANCHER_OIDC_CLIENT_SECRET for the connector, then
+# NEUVECTOR_CLIENT_SECRET and EPINIO_CLIENT_SECRET for the static clients.
+# Not optional: the pods wait for both Secrets. Dex reads them only at start.
+envFrom:
+  - secretRef:
+      name: dex-rancher-oidc
+  - secretRef:
+      name: dex-clients
+
+# Two replicas, one allowed down at a time: logins for three apps go through
+# this Dex. Kubernetes storage makes replicas interchangeable.
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# Kubernetes storage needs the chart's RBAC: a Role for Dex's custom resources
+# and a ClusterRole to create the CRDs (rbac.createClusterScoped, default true).
+rbac:
+  create: true
+
+# Pod Security Standard `restricted`. The image's USER is the name `dex`, which
+# the kubelet cannot check against runAsNonRoot, so the UID from the image's
+# /etc/passwd (1001) is set explicitly.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# The image's entrypoint renders the config with gomplate into /tmp before it
+# starts Dex, so /tmp must be writable when the root filesystem is not.
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 16Mi
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+
+ingress:
+  enabled: true
+  # Your ingress class. RKE2 clusters ship `traefik` or `nginx`.
+  className: traefik
+  hosts:
+    - host: dex.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: dex-tls
+      hosts:
+        - dex.example.com

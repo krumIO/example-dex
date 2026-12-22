@@ -26,7 +26,7 @@ staticPasswords:
       - github_org://ORG_ID
 staticClients:
   # The OIDCClient Dex logs in with. The bridge under test always listens on
-  # 127.0.0.1:5556, and the chained Dex of scenario 06 on 127.0.0.1:5557.
+  # 127.0.0.1:5556, and the chained Dex of manifests/shared-dex on 127.0.0.1:5557.
   - idEnv: RANCHER_OIDC_CLIENT_ID
     secretEnv: RANCHER_OIDC_CLIENT_SECRET
     name: Dex

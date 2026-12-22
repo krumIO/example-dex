@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validation for every scenario, without a cluster. Needs helm, kustomize,
+# Validation for every manifests/ folder, without a cluster. Needs helm, kustomize,
 # python3 with PyYAML, openssl, curl and podman; the fleet CLI is optional.
 #
 #   validation/validate.sh            # everything
@@ -15,8 +15,10 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
-CONTAINERS="fake-rancher dex-under-test dex-chained"
-cleanup() { podman rm -f $CONTAINERS >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+# Set by dex_runs, so that a `render` run never removes a parallel `dex` run's
+# containers.
+CONTAINERS=""
+cleanup() { [ -z "$CONTAINERS" ] || podman rm -f $CONTAINERS >/dev/null 2>&1 || true; rm -rf "$WORK"; }
 trap cleanup EXIT
 
 DEX_CHART_VERSION=0.26.0
@@ -28,20 +30,20 @@ EPINIO_CHART_VERSION=1.14.5
 # The Dex image Epinio's chart 1.14.5 deploys.
 EPINIO_DEX_IMAGE=ghcr.io/epinio/dex:v2.45.1-epinio-pkce@sha256:ca1cab96ead8d0779e1a75095b0a60f4ffc81c3aefc49027b288adee6f01133f
 
-S="$ROOT/scenarios"
+S="$ROOT/manifests"
 Y() { python3 -I "$ROOT/validation/yamltool.py" "$@"; }
 pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; exit 1; }
 rel() { printf '%s' "${1#"$ROOT"/}"; }
 
 DEX_VALUES=(
-  "$S/01-deploy-from-rancher-apps/values.yaml"
-  "$S/02-deploy-with-fleet/dex/values.yaml"
-  "$S/03-rancher-upstream-with-pkce/values.yaml"
-  "$S/04-neuvector/dex/values.yaml"
-  "$S/05-openeverest/dex-values.yaml"
-  "$S/06-shared-dex/dex-values.yaml"
-  "$S/07-google-workspace/dex-values.yaml"
+  "$S/rancher-apps/values.yaml"
+  "$S/fleet/dex/values.yaml"
+  "$S/rancher-upstream/values.yaml"
+  "$S/neuvector/dex/values.yaml"
+  "$S/openeverest/dex-values.yaml"
+  "$S/shared-dex/dex-values.yaml"
+  "$S/google-workspace/dex-values.yaml"
 )
 
 rendered() { # rendered <values file> -> path of its helm template output
@@ -57,65 +59,83 @@ post_render() { # post_render <manifests> <kustomization dir> <out>
   kustomize build "$d" > "$3"
 }
 
+pull_charts() { # each chart once, in parallel; helm prints OCI pull notes on stdout
+  local pids=() pid
+  helm pull dex --repo https://charts.dexidp.io --version "$DEX_CHART_VERSION" \
+    --untar --untardir "$WORK/charts/dex" >/dev/null 2>&1 & pids+=($!)
+  helm pull "$NEUVECTOR_CHART" --version "$NEUVECTOR_CHART_VERSION" \
+    --untar --untardir "$WORK/charts/neuvector" >/dev/null 2>&1 & pids+=($!)
+  helm pull openeverest --repo https://openeverest.io/helm-charts/ --version "$OPENEVEREST_CHART_VERSION" \
+    --untar --untardir "$WORK/charts/openeverest" >/dev/null 2>&1 & pids+=($!)
+  helm pull epinio --repo https://epinio.github.io/helm-charts --version "$EPINIO_CHART_VERSION" \
+    --untar --untardir "$WORK/charts/epinio" >/dev/null 2>&1 & pids+=($!)
+  for pid in "${pids[@]}"; do wait "$pid" || fail "helm pull of a pinned chart"; done
+}
+
 render() {
-  echo "== helm template: Dex chart $DEX_CHART_VERSION with each scenario's values"
+  mkdir -p "$WORK/charts"
+  pull_charts
+  echo "== helm template: Dex chart $DEX_CHART_VERSION with each folder's values"
   for v in "${DEX_VALUES[@]}"; do
-    helm template dex dex --repo https://charts.dexidp.io --version "$DEX_CHART_VERSION" \
+    helm template dex "$WORK/charts/dex/dex" \
       --namespace dex -f "$v" > "$(rendered "$v")" || fail "helm template $(rel "$v")"
     Y check-pod "$(rendered "$v")" dex restricted || fail "$(rel "$v"): pod spec"
     pass "$(rel "$v"): renders; image pinned by digest; restricted securityContext"
   done
-  cmp -s "${DEX_VALUES[0]}" "${DEX_VALUES[1]}" || fail "scenario 01 and 02 values differ"
-  pass "scenarios 01 and 02 install identical values"
+  cmp -s "${DEX_VALUES[0]}" "${DEX_VALUES[1]}" || fail "rancher-apps and fleet values differ"
+  pass "rancher-apps and fleet install identical values"
+  helm template dex "$WORK/charts/dex/dex" --namespace dex -f "${DEX_VALUES[0]}" \
+    -f "$S/rancher-apps/private-ca-values.yaml" > "$WORK/private-ca.yaml" || fail "helm template private-ca-values.yaml"
+  Y check-pod "$WORK/private-ca.yaml" dex restricted || fail "private-ca-values.yaml: pod spec"
+  [ "$(grep -cE 'mountPath: /(tmp|etc/rancher-ca)$' "$WORK/private-ca.yaml")" = 2 ] \
+    || fail "private-ca-values.yaml: expected both /tmp and /etc/rancher-ca mounted"
+  pass "manifests/rancher-apps/private-ca-values.yaml adds the CA mount and keeps /tmp"
 
   echo "== helm template: NeuVector $NEUVECTOR_CHART_VERSION, with Fleet's kustomize post-render"
-  # Pull first: for OCI charts, helm prints its pull notes on stdout.
-  helm pull "$NEUVECTOR_CHART" --version "$NEUVECTOR_CHART_VERSION" --untar --untardir "$WORK/charts" \
-    >/dev/null 2>&1 || fail "helm pull NeuVector"
-  helm template neuvector "$WORK/charts/neuvector" \
-    --namespace cattle-neuvector-system -f "$S/04-neuvector/neuvector/values.yaml" \
+  helm template neuvector "$WORK/charts/neuvector/neuvector" \
+    --namespace cattle-neuvector-system -f "$S/neuvector/neuvector/values.yaml" \
     > "$WORK/neuvector.yaml" || fail "helm template NeuVector"
-  pass "scenarios/04-neuvector/neuvector/values.yaml renders"
-  post_render "$WORK/neuvector.yaml" "$S/04-neuvector/neuvector/kustomize" "$WORK/neuvector-post.yaml" \
+  pass "manifests/neuvector/neuvector/values.yaml renders"
+  post_render "$WORK/neuvector.yaml" "$S/neuvector/neuvector/kustomize" "$WORK/neuvector-post.yaml" \
     || fail "kustomize build of the NeuVector post-render"
   Y host-aliases "$WORK/neuvector-post.yaml" neuvector-controller-pod neuvector-dex.example.com \
     || fail "hostAliases missing on the controller"
-  pass "scenarios/04-neuvector/neuvector/kustomize adds hostAliases to neuvector-controller-pod"
+  pass "manifests/neuvector/neuvector/kustomize adds hostAliases to neuvector-controller-pod"
 
   echo "== helm template: OpenEverest $OPENEVEREST_CHART_VERSION"
-  helm template openeverest openeverest --repo https://openeverest.io/helm-charts/ \
-    --version "$OPENEVEREST_CHART_VERSION" --namespace everest-system \
-    -f "$S/05-openeverest/openeverest-values.yaml" > "$WORK/openeverest.yaml" 2>/dev/null \
+  helm template openeverest "$WORK/charts/openeverest/openeverest" \
+    --namespace everest-system \
+    -f "$S/openeverest/openeverest-values.yaml" > "$WORK/openeverest.yaml" 2>/dev/null \
     || fail "helm template OpenEverest"
   Y configmap-has "$WORK/openeverest.yaml" everest-settings oidc.config "clientId: openeverest" \
     || fail "everest-settings lacks the OIDC settings"
   Y configmap-has "$WORK/openeverest.yaml" everest-rbac policy.csv "github_team://TEAM_ID" \
     || fail "everest-rbac lacks the group policy"
-  pass "scenarios/05-openeverest/openeverest-values.yaml renders everest-settings and everest-rbac"
-  post_render "$WORK/openeverest.yaml" "$S/05-openeverest/kustomize" "$WORK/openeverest-post.yaml" \
+  pass "manifests/openeverest/openeverest-values.yaml renders everest-settings and everest-rbac"
+  post_render "$WORK/openeverest.yaml" "$S/openeverest/kustomize" "$WORK/openeverest-post.yaml" \
     || fail "kustomize build of the OpenEverest post-render"
   Y host-aliases "$WORK/openeverest-post.yaml" everest-server everest-dex.example.com \
     || fail "hostAliases missing on everest-server"
-  pass "scenarios/05-openeverest/kustomize adds hostAliases to everest-server"
+  pass "manifests/openeverest/kustomize adds hostAliases to everest-server"
 
   echo "== helm template: Epinio $EPINIO_CHART_VERSION"
-  helm template epinio epinio --repo https://epinio.github.io/helm-charts --version "$EPINIO_CHART_VERSION" \
-    --namespace epinio -f "$S/06-shared-dex/epinio-values.yaml" > "$WORK/epinio.yaml" 2>/dev/null \
+  helm template epinio "$WORK/charts/epinio/epinio" \
+    --namespace epinio -f "$S/shared-dex/epinio-values.yaml" > "$WORK/epinio.yaml" 2>/dev/null \
     || fail "helm template Epinio"
   Y epinio-dex-config "$WORK/epinio.yaml" > "$WORK/epinio-dex-config.yaml"
   grep -q 'issuer: https://dex.example.com' "$WORK/epinio-dex-config.yaml" \
     || fail "Epinio's Dex has no connector to the shared Dex"
-  pass "scenarios/06-shared-dex/epinio-values.yaml renders Epinio's Dex config with the shared-dex connector"
+  pass "manifests/shared-dex/epinio-values.yaml renders Epinio's Dex config with the shared-dex connector"
 
   echo "== kustomize build"
-  for d in "$S/04-neuvector/neuvector/kustomize" "$S/05-openeverest/kustomize"; do
+  for d in "$S/neuvector/neuvector/kustomize" "$S/openeverest/kustomize"; do
     kustomize build "$d" >/dev/null || fail "kustomize build $(rel "$d")"
     pass "kustomize build $(rel "$d")"
   done
 
   echo "== Fleet bundles"
   if command -v fleet >/dev/null 2>&1; then
-    for d in "$S"/02-deploy-with-fleet/* "$S"/04-neuvector/*; do
+    for d in "$S"/fleet/* "$S"/neuvector/*; do
       [ -f "$d/fleet.yaml" ] || continue
       (cd "$d" && fleet apply -o - "example-$(basename "$d")" . > "$WORK/bundle.yaml") \
         || fail "fleet apply $(rel "$d")"
@@ -131,7 +151,8 @@ render() {
       kubectl --context "$KUBE_CONTEXT" apply --dry-run=client -f "$f" >/dev/null \
         || fail "kubectl dry run $(rel "$f")"
       pass "kubectl apply --dry-run=client $(rel "$f")"
-    done < <(find "$S" -name '*.yaml' ! -name '*values.yaml' ! -name fleet.yaml ! -name kustomization.yaml | sort)
+    done < <(find "$S" -name '*.yaml' ! -name '*values.yaml' ! -name fleet.yaml ! -name kustomization.yaml \
+               ! -path '*/first-login/*' | sort)
   fi
 }
 
@@ -222,6 +243,7 @@ scenario_dex() { # scenario_dex <label> <values file> [extra podman args...]
 has() { grep -q -- "$2" <<<"$1" || fail "$3"; }
 
 dex_runs() {
+  CONTAINERS="fake-rancher dex-under-test dex-chained"
   new_secrets
   podman pull -q "$DEX_IMAGE" >/dev/null
   mkdir -p "$WORK/fake-rancher"
@@ -235,82 +257,82 @@ dex_runs() {
     || fail "expected the provider to refuse a login without PKCE: $out"
   pass "refused, as NeuVector is by Rancher: $out"
 
-  echo "== Scenarios 01 and 02"
-  scenario_dex s01 "${DEX_VALUES[0]}"
+  echo "== rancher-apps and fleet"
+  scenario_dex rancher-apps "${DEX_VALUES[0]}"
   out=$(e2e 0 --issuer http://127.0.0.1:5556 --client-id login-check --redirect-uri http://127.0.0.1:8000/callback) \
-    || fail "s01: login-check: $out"
-  has "$out" '"upstream_code_challenge_method": "S256"' "s01: Dex sent no S256 challenge upstream"
-  has "$out" 'github_team://TEAM_ID' "s01: groups did not reach the ID token"
-  pass "s01: login-check through Dex, S256 upstream, groups passed on: $out"
+    || fail "rancher-apps: login-check: $out"
+  has "$out" '"upstream_code_challenge_method": "S256"' "rancher-apps: Dex sent no S256 challenge upstream"
+  has "$out" 'github_team://TEAM_ID' "rancher-apps: groups did not reach the ID token"
+  pass "rancher-apps: login-check through Dex, S256 upstream, groups passed on: $out"
 
-  echo "== Scenario 03"
-  scenario_dex s03 "${DEX_VALUES[2]}"
+  echo "== rancher-upstream"
+  scenario_dex rancher-upstream "${DEX_VALUES[2]}"
   out=$(e2e 0 --issuer http://127.0.0.1:5556 --client-id example-app --client-secret-env EXAMPLE_APP_SECRET \
-        --redirect-uri https://app.example.com/oauth2/callback --no-pkce) || fail "s03: confidential client: $out"
-  has "$out" '"upstream_code_challenge_method": "S256"' "s03: Dex sent no S256 challenge upstream"
-  has "$out" 'github_team://TEAM_ID' "s03: no groups for the confidential client"
-  pass "s03: confidential client without PKCE; Dex used S256 upstream: $out"
+        --redirect-uri https://app.example.com/oauth2/callback --no-pkce) || fail "rancher-upstream: confidential client: $out"
+  has "$out" '"upstream_code_challenge_method": "S256"' "rancher-upstream: Dex sent no S256 challenge upstream"
+  has "$out" 'github_team://TEAM_ID' "rancher-upstream: no groups for the confidential client"
+  pass "rancher-upstream: confidential client without PKCE; Dex used S256 upstream: $out"
   out=$(e2e 0 --issuer http://127.0.0.1:5556 --client-id example-spa \
-        --redirect-uri https://spa.example.com/callback) || fail "s03: public client: $out"
-  pass "s03: public client with PKCE and no secret: $out"
+        --redirect-uri https://spa.example.com/callback) || fail "rancher-upstream: public client: $out"
+  pass "rancher-upstream: public client with PKCE and no secret: $out"
   out=$(e2e 3 --issuer http://127.0.0.1:5556 --client-id example-app \
         --redirect-uri https://app.example.com/oauth2/callback --no-pkce) \
-    || fail "s03: confidential client accepted without its secret: $out"
-  pass "s03: confidential client refused at the token endpoint without its secret"
+    || fail "rancher-upstream: confidential client accepted without its secret: $out"
+  pass "rancher-upstream: confidential client refused at the token endpoint without its secret"
   cors=$(curl -fsS -o /dev/null -D - -H 'Origin: https://spa.example.com' http://127.0.0.1:5556/.well-known/openid-configuration \
          | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)
-  [ "$cors" = "Access-Control-Allow-Origin: https://spa.example.com" ] || fail "s03: CORS for the SPA origin ($cors)"
+  [ "$cors" = "Access-Control-Allow-Origin: https://spa.example.com" ] || fail "rancher-upstream: CORS for the SPA origin ($cors)"
   cors=$(curl -fsS -o /dev/null -D - -H 'Origin: https://evil.example.net' http://127.0.0.1:5556/.well-known/openid-configuration \
          | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)
-  [ -z "$cors" ] || fail "s03: CORS header for an origin not listed ($cors)"
-  pass "s03: CORS header for https://spa.example.com only"
+  [ -z "$cors" ] || fail "rancher-upstream: CORS header for an origin not listed ($cors)"
+  pass "rancher-upstream: CORS header for https://spa.example.com only"
 
-  echo "== Scenario 04"
-  scenario_dex s04 "${DEX_VALUES[3]}"
+  echo "== neuvector"
+  scenario_dex neuvector "${DEX_VALUES[3]}"
   out=$(e2e 0 --issuer http://127.0.0.1:5556 --client-id neuvector --client-secret-env NEUVECTOR_CLIENT_SECRET \
-        --redirect-uri https://neuvector.example.com/openId_auth --no-pkce) || fail "s04: neuvector client: $out"
-  has "$out" '"upstream_code_challenge_method": "S256"' "s04: Dex sent no S256 challenge upstream"
-  has "$out" 'github_team://TEAM_ID' "s04: no groups"
-  pass "s04: NeuVector-style login (no PKCE) through Dex, S256 upstream, groups present: $out"
+        --redirect-uri https://neuvector.example.com/openId_auth --no-pkce) || fail "neuvector: neuvector client: $out"
+  has "$out" '"upstream_code_challenge_method": "S256"' "neuvector: Dex sent no S256 challenge upstream"
+  has "$out" 'github_team://TEAM_ID' "neuvector: no groups"
+  pass "neuvector: NeuVector-style login (no PKCE) through Dex, S256 upstream, groups present: $out"
 
-  echo "== Scenario 05"
-  scenario_dex s05 "${DEX_VALUES[4]}"
+  echo "== openeverest"
+  scenario_dex openeverest "${DEX_VALUES[4]}"
   out=$(e2e 0 --issuer http://127.0.0.1:5556 --client-id openeverest \
         --redirect-uri https://everest.example.com/login-callback --scope "openid profile email groups") \
-    || fail "s05: openeverest client: $out"
-  has "$out" 'github_team://TEAM_ID' "s05: no groups"
-  pass "s05: public PKCE client, as OpenEverest's UI signs in: $out"
+    || fail "openeverest: openeverest client: $out"
+  has "$out" 'github_team://TEAM_ID' "openeverest: no groups"
+  pass "openeverest: public PKCE client, as OpenEverest's UI signs in: $out"
   cors=$(curl -fsS -o /dev/null -D - -X OPTIONS -H 'Origin: https://everest.example.com' \
          -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' \
          http://127.0.0.1:5556/token | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)
-  [ -n "$cors" ] || fail "s05: the token endpoint does not answer the browser's preflight"
-  pass "s05: token endpoint answers the preflight from https://everest.example.com"
+  [ -n "$cors" ] || fail "openeverest: the token endpoint does not answer the browser's preflight"
+  pass "openeverest: token endpoint answers the preflight from https://everest.example.com"
 
-  echo "== Scenario 06"
-  scenario_dex s06 "${DEX_VALUES[5]}"
+  echo "== shared-dex"
+  scenario_dex shared-dex "${DEX_VALUES[5]}"
   out=$(e2e 0 --issuer http://127.0.0.1:5556 --client-id neuvector --client-secret-env NEUVECTOR_CLIENT_SECRET \
-        --redirect-uri https://neuvector.example.com/openId_auth --no-pkce) || fail "s06: neuvector: $out"
-  pass "s06: neuvector client on the shared Dex: $out"
+        --redirect-uri https://neuvector.example.com/openId_auth --no-pkce) || fail "shared-dex: neuvector: $out"
+  pass "shared-dex: neuvector client on the shared Dex: $out"
   out=$(e2e 0 --issuer http://127.0.0.1:5556 --client-id openeverest \
         --redirect-uri https://everest.example.com/login-callback --scope "openid profile email groups") \
-    || fail "s06: openeverest: $out"
-  pass "s06: openeverest client on the shared Dex: $out"
-  mkdir -p "$WORK/s06-epinio"
+    || fail "shared-dex: openeverest: $out"
+  pass "shared-dex: openeverest client on the shared Dex: $out"
+  mkdir -p "$WORK/shared-dex-epinio"
   Y localize "$WORK/epinio-dex-config.yaml" https://dex.example.com=http://127.0.0.1:5556 \
-    https://auth.apps.example.com=http://127.0.0.1:5557 > "$WORK/s06-epinio/config.yaml"
+    https://auth.apps.example.com=http://127.0.0.1:5557 > "$WORK/shared-dex-epinio/config.yaml"
   podman pull -q "$EPINIO_DEX_IMAGE" >/dev/null
-  RUN_IMAGE=$EPINIO_DEX_IMAGE run_dex dex-chained 5557 5559 "$WORK/s06-epinio" || fail "s06: Epinio's Dex did not start"
-  pass "s06: Epinio's Dex (Epinio's image and rendered config) starts with its connector to the shared Dex"
+  RUN_IMAGE=$EPINIO_DEX_IMAGE run_dex dex-chained 5557 5559 "$WORK/shared-dex-epinio" || fail "shared-dex: Epinio's Dex did not start"
+  pass "shared-dex: Epinio's Dex (Epinio's image and rendered config) starts with its connector to the shared Dex"
   out=$(e2e 0 --issuer http://127.0.0.1:5557 --client-id epinio-cli --redirect-uri http://127.0.0.1:8000/callback \
         --scope "openid offline_access profile email groups audience:server:client_id:epinio-api") \
-    || fail "s06: Epinio CLI login through two Dex instances: $out"
-  has "$out" 'github_team://TEAM_ID' "s06: groups lost in the chain"
-  has "$out" '"email": "Example Admin"' "s06: email claim mapping"
-  has "$out" '"approval_screens": 0' "s06: the shared Dex showed an approval screen"
-  pass "s06: Epinio CLI login via Epinio's Dex, the shared Dex and the provider: $out"
+    || fail "shared-dex: Epinio CLI login through two Dex instances: $out"
+  has "$out" 'github_team://TEAM_ID' "shared-dex: groups lost in the chain"
+  has "$out" '"email": "Example Admin"' "shared-dex: email claim mapping"
+  has "$out" '"approval_screens": 0' "shared-dex: the shared Dex showed an approval screen"
+  pass "shared-dex: Epinio CLI login via Epinio's Dex, the shared Dex and the provider: $out"
   podman rm -f dex-chained >/dev/null
 
-  echo "== Scenario 07"
+  echo "== google-workspace"
   # A throwaway service account key with a fresh RSA key: Dex parses the file
   # when the connector starts, and uses it only to call the Admin SDK at login.
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/sa.pem" 2>/dev/null
@@ -320,14 +342,14 @@ print(json.dumps({"type": "service_account", "project_id": "example", "private_k
   "private_key": open(sys.argv[1]).read(), "client_email": "dex@example.iam.gserviceaccount.com",
   "client_id": "0", "token_uri": "https://oauth2.googleapis.com/token"}))' "$WORK/sa.pem" > "$WORK/sa.json"
   chmod 644 "$WORK/sa.json"
-  scenario_dex s07 "${DEX_VALUES[6]}" -v "$WORK/sa.json:/etc/dex-google/service-account.json:ro"
+  scenario_dex google-workspace "${DEX_VALUES[6]}" -v "$WORK/sa.json:/etc/dex-google/service-account.json:ro"
   loc=$(curl -fsS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:5556/auth?client_id=login-check&redirect_uri=http%3A%2F%2F127.0.0.1%3A8000%2Fcallback&response_type=code&scope=openid+profile+email+groups&state=e2e&code_challenge=$(openssl rand -hex 22)&code_challenge_method=S256")
   while [ -n "$loc" ] && [ "${loc#http://127.0.0.1:5556}" != "$loc" ]; do
     loc=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$loc")
   done
   case "$loc" in
-    https://accounts.google.com/*hd=example.com*) pass "s07: Google connector initialized; login redirects to accounts.google.com with hd=example.com" ;;
-    *) fail "s07: unexpected redirect to ${loc%%\?*}" ;;
+    https://accounts.google.com/*hd=example.com*) pass "google-workspace: Google connector initialized; login redirects to accounts.google.com with hd=example.com" ;;
+    *) fail "google-workspace: unexpected redirect to ${loc%%\?*}" ;;
   esac
 }
 
