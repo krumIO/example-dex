@@ -34,7 +34,7 @@ flowchart LR
     accTitle: Rancher's client secret from Rancher to Dex
     accDescr: Rancher generates the OIDC client and its secret in cattle-oidc-client-secrets. A PushSecret writes the secret to the secret store. On each downstream cluster an ExternalSecret reads it into the Secret dex-rancher-oidc, which Dex reads as environment variables.
     subgraph mgmt["Rancher's management cluster (bundle rancher/)"]
-        oc["OIDCClient dex"] --> rs["Secret cattle-oidc-client-secrets/&lt;client ID&gt;"]
+        oc["OIDCClient dex"] --> rs["Secret in cattle-oidc-client-secrets,<br/>named after the client ID"]
         rs --> ps["PushSecret"]
     end
     ps --> store[("Secret store item dex-rancher-oidc<br/>clientID, clientSecret")]

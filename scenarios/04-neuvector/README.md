@@ -44,7 +44,7 @@ flowchart LR
     user((User))
     user -- "Rancher UI, cluster menu" --> rproxy["Rancher proxy<br/>RANCHER_SSO, RANCHER_EP"] --> mgr["NeuVector manager"]
     user -- "neuvector.example.com,<br/>Login with OpenID" --> mgr
-    mgr -. "redirect" .-> dex["Dex<br/>neuvector-dex.example.com"]
+    mgr -.->|redirect| dex["Dex<br/>neuvector-dex.example.com"]
     dex -- "PKCE S256, client secret" --> roidc["Rancher /oidc"]
     ctrl["NeuVector controller"] -- "code exchange, keys<br/>(no PKCE)" --> dex
     mgr --- ctrl
