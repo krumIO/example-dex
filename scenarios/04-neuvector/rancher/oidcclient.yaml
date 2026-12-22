@@ -1,0 +1,27 @@
+# NeuVector's Dex, registered with Rancher's OIDC provider. Apply it to
+# Rancher's management (local) cluster. Rancher writes the generated client ID
+# to status.clientID and the secret to cattle-oidc-client-secrets/<clientID>.
+#
+# The redirect URI is Dex's callback, not NeuVector's: Rancher never talks to
+# NeuVector. Change this object in place; a recreate mints a new client ID.
+apiVersion: management.cattle.io/v3
+kind: OIDCClient
+metadata:
+  name: neuvector-dex
+  annotations:
+    # Keep the client (and its ID) if the Fleet bundle that owns it is removed
+    # or renamed; pair with helm.takeOwnership in rancher/fleet.yaml.
+    helm.sh/resource-policy: keep
+spec:
+  description: Dex for NeuVector's OpenID login
+  redirectURIs:
+    - https://neuvector-dex.example.com/callback
+  # `groups` lets the ID token carry the user's Rancher group principals,
+  # which NeuVector maps to roles. No offline_access: Dex asks for no refresh
+  # token, because NeuVector keeps its own session.
+  scopes:
+    - openid
+    - profile
+    - groups
+  tokenExpirationSeconds: 600
+  refreshTokenExpirationSeconds: 3600

@@ -1,0 +1,24 @@
+# Dex's registration with Rancher's OIDC provider. Apply it to Rancher's
+# management (local) cluster. Rancher writes the generated client ID to
+# status.clientID and the secret to the Secret
+# cattle-oidc-client-secrets/<clientID>, key client-secret-1.
+#
+# Rancher mints a new client ID whenever this object is recreated, so change
+# it in place; never delete it to start over.
+apiVersion: management.cattle.io/v3
+kind: OIDCClient
+metadata:
+  name: dex
+spec:
+  description: Shared Dex at dex.example.com
+  redirectURIs:
+    # Dex's callback: its issuer followed by /callback.
+    - https://dex.example.com/callback
+  # Without spec.scopes a client may ask only for openid, profile and
+  # offline_access, and Rancher issues no groups claim (Rancher 2.14 and later).
+  scopes:
+    - openid
+    - profile
+    - groups
+  tokenExpirationSeconds: 600
+  refreshTokenExpirationSeconds: 3600

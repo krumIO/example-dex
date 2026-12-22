@@ -1,0 +1,31 @@
+# How NeuVector's controller reaches its issuer when cluster DNS cannot resolve
+# neuvector-dex.example.com: the controller's hostAliases
+# (../neuvector/kustomize/kustomization.yaml) point that name at this Service,
+# which forwards to the ingress controller's HTTPS port. The controller then
+# meets the same ingress route and certificate as a browser does.
+#
+# A fixed ClusterIP, because hostAliases takes an address. Pick one in the low
+# band of your service CIDR that Kubernetes reserves for addresses set by hand
+# (the first 256 addresses of a /16 or larger range), and check it is free:
+#   kubectl get ipaddresses
+# RKE2's default service CIDR is 10.43.0.0/16, where CoreDNS holds 10.43.0.10.
+# Change it here and in the kustomization together.
+#
+# The selector and port match RKE2's bundled Traefik (rke2-traefik). For
+# another ingress controller, use its pod labels and HTTPS container port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: neuvector-dex-issuer
+  namespace: kube-system
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.0.44
+  selector:
+    app.kubernetes.io/name: rke2-traefik
+    app.kubernetes.io/instance: rke2-traefik-kube-system
+  ports:
+    - name: websecure
+      port: 443
+      protocol: TCP
+      targetPort: websecure

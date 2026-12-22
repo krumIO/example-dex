@@ -1,0 +1,15 @@
+# What NeuVector's controller reads when it starts, in a bundle of plain
+# manifests. Two reasons it is separate from the chart bundle: Fleet applies
+# loose manifests only in a bundle without helm.chart, and the ExternalSecret
+# template's {{ }} must reach External Secrets untouched.
+#
+# Not here on purpose: neuvector-store-secret. The controller creates it and
+# rotates its keys; an ExternalSecret would overwrite them and leave the
+# encrypted configuration backups unreadable.
+name: neuvector-config
+defaultNamespace: cattle-neuvector-system
+namespaceLabels:
+  pod-security.kubernetes.io/enforce: privileged
+labels:
+  service: neuvector
+  component: config

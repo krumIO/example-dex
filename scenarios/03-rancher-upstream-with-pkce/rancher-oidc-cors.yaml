@@ -1,0 +1,54 @@
+# Optional, and only for a browser app that calls Rancher's /oidc endpoints
+# itself, for example to read Rancher's JWKS or userinfo from JavaScript. Apps
+# that sign in through Dex never need it: the browser talks to Dex, and Dex's
+# web.allowedOrigins covers CORS.
+#
+# Rancher's provider sets Access-Control-Allow-Origin only when the request's
+# URL host matches a registered redirect URI, and then to the full redirect
+# URI rather than an origin, so browsers reject cross-origin reads. These two
+# Traefik objects on Rancher's management cluster add the headers on /oidc
+# only, beside Rancher's own Ingress, which Rancher's Helm release owns.
+#
+# Rancher still requires the client secret at /oidc/token, PKCE or not, so CORS
+# alone never lets a browser-only app finish a login against Rancher.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: oidc-cors
+  namespace: cattle-system
+spec:
+  headers:
+    # List exact origins on a Rancher that is reachable from the internet.
+    accessControlAllowOriginList:
+      - https://spa.example.com
+    accessControlAllowMethods:
+      - GET
+      - POST
+      - OPTIONS
+    accessControlAllowHeaders:
+      - Authorization
+      - Content-Type
+    accessControlMaxAge: 600
+    addVaryHeader: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: rancher-oidc
+  namespace: cattle-system
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    # A longer rule than the Ingress for `/`, so Traefik picks this route for
+    # /oidc requests.
+    - match: Host(`rancher.example.com`) && PathPrefix(`/oidc`)
+      kind: Rule
+      services:
+        - name: rancher
+          port: 80
+      middlewares:
+        - name: oidc-cors
+  tls:
+    # The certificate Secret of Rancher's own Ingress.
+    secretName: tls-rancher-ingress

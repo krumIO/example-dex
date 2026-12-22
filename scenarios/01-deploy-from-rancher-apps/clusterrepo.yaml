@@ -1,0 +1,8 @@
+# The Helm repository Rancher's Apps > Repositories page creates. Apply it to
+# the downstream cluster that will run Dex (a ClusterRepo is cluster-scoped).
+apiVersion: catalog.cattle.io/v1
+kind: ClusterRepo
+metadata:
+  name: dex
+spec:
+  url: https://charts.dexidp.io

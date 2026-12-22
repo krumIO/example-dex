@@ -1,0 +1,22 @@
+# Optional post-render for the OpenEverest chart, for clusters whose DNS cannot
+# resolve the issuer's host name. everest-server fetches the issuer's discovery
+# document and keys when it starts, at the issuer URL the browser uses, and
+# checks each ID token's `iss` against it. The chart has no hostAliases value.
+# Same pattern as scenario 04: a fixed ClusterIP Service in front of the
+# ingress controller (../../04-neuvector/neuvector-config/service-dex-issuer.yaml,
+# with this host name).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: everest-server
+    patch: |-
+      - op: add
+        path: /spec/template/spec/hostAliases
+        value:
+          - ip: 10.43.0.45
+            hostnames:
+              - everest-dex.example.com

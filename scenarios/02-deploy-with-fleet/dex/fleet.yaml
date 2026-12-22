@@ -1,0 +1,33 @@
+# Dex for a downstream cluster, from the Dex Helm repository.
+name: dex
+defaultNamespace: dex
+# Fleet creates the namespace with these labels, so the Pod Security admission
+# controller enforces `restricted` on Dex's pod from the first install.
+namespaceLabels:
+  pod-security.kubernetes.io/enforce: restricted
+  pod-security.kubernetes.io/warn: restricted
+labels:
+  service: dex
+  component: helm
+helm:
+  repo: https://charts.dexidp.io
+  chart: dex
+  version: 0.26.0
+  releaseName: dex
+  valuesFiles:
+    - values.yaml
+# No dependsOn on the secrets bundle: Dex's envFrom is not optional, so its pod
+# waits in CreateContainerConfigError until dex-rancher-oidc exists and starts
+# on its own afterwards. Add one if you prefer Fleet to hold the release back:
+# dependsOn:
+#   - selector:
+#       matchLabels:
+#         service: dex
+#         component: secrets
+#
+# Pick the clusters here or in the GitRepo's targets:
+# targetCustomizations:
+#   - name: dex-clusters
+#     clusterSelector:
+#       matchLabels:
+#         dex: "true"

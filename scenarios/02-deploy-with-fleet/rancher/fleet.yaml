@@ -1,0 +1,11 @@
+# Bundle for Rancher's management (local) cluster, through a GitRepo in
+# fleet-local: Dex's OIDCClient and the PushSecret for its client secret.
+name: dex-oidc-client
+defaultNamespace: cattle-oidc-client-secrets
+labels:
+  service: dex
+  component: oidc-client
+helm:
+  # Re-adopt the OIDCClient that helm.sh/resource-policy: keep leaves behind
+  # when the bundle is reinstalled, instead of failing on "not owned by us".
+  takeOwnership: true

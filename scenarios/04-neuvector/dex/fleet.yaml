@@ -1,0 +1,19 @@
+# NeuVector's Dex, for the downstream cluster that runs NeuVector.
+name: neuvector-dex
+defaultNamespace: neuvector-dex
+namespaceLabels:
+  pod-security.kubernetes.io/enforce: restricted
+  pod-security.kubernetes.io/warn: restricted
+labels:
+  service: neuvector
+  component: dex
+helm:
+  repo: https://charts.dexidp.io
+  chart: dex
+  version: 0.26.0
+  releaseName: neuvector-dex
+  valuesFiles:
+    - values.yaml
+# The Secret neuvector-dex-secrets is not in this bundle: create it by hand or
+# with an ExternalSecret (scenario README). Until it exists the pod waits in
+# CreateContainerConfigError, so no dependsOn is needed for it.

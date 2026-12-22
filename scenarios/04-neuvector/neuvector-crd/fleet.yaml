@@ -1,0 +1,11 @@
+# NeuVector's CRDs, which Rancher Apps installs on its own as neuvector-crd.
+# Same chart version as ../neuvector/fleet.yaml.
+name: neuvector-crd
+defaultNamespace: cattle-neuvector-system
+labels:
+  service: neuvector
+  component: crd
+helm:
+  repo: oci://registry.suse.com/rancher/catalog/neuvector-crd
+  version: 110.0.5+up2.12.0
+  releaseName: neuvector-crd
