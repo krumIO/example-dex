@@ -21,7 +21,7 @@ config:
   issuer: https://dex.example.com
   # Nothing stored outlives a restart: signing keys and pending logins are
   # recreated. Apps that keep their own session after login are unaffected.
-  # Use `kubernetes` storage when apps rely on Dex refresh tokens (scenario 06).
+  # Use `kubernetes` storage for more than one replica (scenario 06).
   storage:
     type: memory
   oauth2:
