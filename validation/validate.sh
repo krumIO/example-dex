@@ -206,7 +206,7 @@ e2e() { # e2e <expected exit code> <e2e_login.py args...>
 LOCAL=(https://neuvector-dex.example.com=http://127.0.0.1:5556
        https://everest-dex.example.com=http://127.0.0.1:5556
        https://dex.example.com=http://127.0.0.1:5556
-       https://auth.epinio.example.com=http://127.0.0.1:5557
+       https://auth.apps.example.com=http://127.0.0.1:5557
        https://rancher.example.com/oidc=http://127.0.0.1:5560/oidc)
 
 scenario_dex() { # scenario_dex <label> <values file> [extra podman args...]
@@ -297,7 +297,7 @@ dex_runs() {
   pass "s06: openeverest client on the shared Dex: $out"
   mkdir -p "$WORK/s06-epinio"
   Y localize "$WORK/epinio-dex-config.yaml" https://dex.example.com=http://127.0.0.1:5556 \
-    https://auth.epinio.example.com=http://127.0.0.1:5557 > "$WORK/s06-epinio/config.yaml"
+    https://auth.apps.example.com=http://127.0.0.1:5557 > "$WORK/s06-epinio/config.yaml"
   podman pull -q "$EPINIO_DEX_IMAGE" >/dev/null
   RUN_IMAGE=$EPINIO_DEX_IMAGE run_dex dex-chained 5557 5559 "$WORK/s06-epinio" || fail "s06: Epinio's Dex did not start"
   pass "s06: Epinio's Dex (Epinio's image and rendered config) starts with its connector to the shared Dex"

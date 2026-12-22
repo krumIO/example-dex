@@ -1,4 +1,6 @@
 # Dex for a downstream cluster, from the Dex Helm repository.
+# Bundle names are unique within a Fleet workspace: prefix them (for example
+# platform-dex) if another GitRepo in the same workspace also deploys a Dex.
 name: dex
 defaultNamespace: dex
 # Fleet creates the namespace with these labels, so the Pod Security admission

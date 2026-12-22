@@ -1,0 +1,34 @@
+# The two GitRepos that deliver this scenario. Apply them on Rancher's
+# management cluster, after copying rancher/, secrets/ and dex/ into your Fleet
+# repository under dex/. Replace the repository URL and the cluster selector.
+#
+# fleet-local is the workspace of Rancher's own (local) cluster: the
+# OIDCClient and the PushSecret run there.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: dex-oidc-client
+  namespace: fleet-local
+spec:
+  repo: https://git.example.com/platform/fleet.git
+  branch: main
+  paths:
+    - dex/rancher
+---
+# fleet-default holds the downstream clusters. Dex and its Secret go to every
+# cluster labelled dex=true.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: dex
+  namespace: fleet-default
+spec:
+  repo: https://git.example.com/platform/fleet.git
+  branch: main
+  paths:
+    - dex/secrets
+    - dex/dex
+  targets:
+    - clusterSelector:
+        matchLabels:
+          dex: "true"

@@ -7,7 +7,7 @@
 #   rancher.example.com        your Rancher server URL
 #   neuvector.example.com      NeuVector's console
 #   everest.example.com        OpenEverest's UI
-#   auth.epinio.example.com    Epinio's own Dex (auth.<Epinio's global.domain>)
+#   auth.apps.example.com      Epinio's own Dex (auth.<Epinio's global.domain>)
 # No secret is in this file: see the Secrets in the scenario README.
 
 image:
@@ -81,7 +81,7 @@ config:
       name: Epinio
       secretEnv: EPINIO_CLIENT_SECRET
       redirectURIs:
-        - https://auth.epinio.example.com/callback
+        - https://auth.apps.example.com/callback
 
 # RANCHER_OIDC_CLIENT_ID and RANCHER_OIDC_CLIENT_SECRET for the connector, then
 # NEUVECTOR_CLIENT_SECRET and EPINIO_CLIENT_SECRET for the static clients.
