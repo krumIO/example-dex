@@ -16,7 +16,7 @@ spec:
     - dex/rancher
 ---
 # fleet-default holds the downstream clusters. Dex and its Secret go to every
-# cluster labelled dex=true.
+# cluster labeled dex=true.
 apiVersion: fleet.cattle.io/v1alpha1
 kind: GitRepo
 metadata:

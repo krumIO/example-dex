@@ -1,16 +1,10 @@
----
-owner: Krumware platform engineering
-version: 0.1.0
-last_updated: 2026-12-22
----
-
 # How to deploy Dex with Fleet
 
-This guide delivers Dex to one or many downstream clusters with Fleet, Rancher's GitOps engine, and moves Rancher's client secret from Rancher to Dex through External Secrets, so that no secret is ever in git. Dex is configured exactly as in [scenario 01](../01-deploy-from-rancher-apps): [`dex/values.yaml`](dex/values.yaml) is the same file. [Scenario 03](../03-rancher-upstream-with-pkce) explains the values.
+This guide delivers Dex to one or many downstream clusters with Fleet, Rancher's GitOps engine, and moves Rancher's client secret from Rancher to Dex through External Secrets, so that no secret is ever in Git. Dex is configured exactly as in [scenario 01](../01-deploy-from-rancher-apps): [`dex/values.yaml`](dex/values.yaml) is the same file. [Scenario 03](../03-rancher-upstream-with-pkce) explains the values.
 
 Three bundles do the work:
 
-| Bundle | Runs on | Contents |
+| Bundle | Target cluster | Contents |
 | --- | --- | --- |
 | [`rancher/`](rancher) | Rancher's management cluster | Dex's `OIDCClient`, and a `PushSecret` that copies the secret Rancher generates into your secret store |
 | [`secrets/`](secrets) | Each downstream cluster | An `ExternalSecret` that builds the Secret `dex-rancher-oidc` from the secret store |
@@ -27,7 +21,7 @@ Contents: [Prerequisites](#prerequisites) · [Secret flow](#secret-flow) · [1. 
 
 ## Secret flow
 
-The following diagram shows how Rancher's client secret reaches Dex without passing through git or a terminal.
+The following diagram shows how Rancher's client secret reaches Dex without passing through Git or a terminal.
 
 ```mermaid
 flowchart LR
@@ -62,11 +56,11 @@ Edit the copies:
 - [`rancher/pushsecret.yaml`](rancher/pushsecret.yaml) and [`secrets/externalsecret.yaml`](secrets/externalsecret.yaml): replace `secret-store-write`, `secret-store` and the item name `dex-rancher-oidc` with yours.
 - [`secrets/fleet.yaml`](secrets/fleet.yaml): set `dependsOn` to the labels of the bundle that installs External Secrets and your `ClusterSecretStore`.
 
-Each folder is one bundle because each has its own `fleet.yaml`. The `secrets/` bundle is plain manifests on purpose: Fleet applies loose manifests only in a bundle without a Helm chart, and applies them as written, without Helm templating, unless they sit in a `templates/` folder. That keeps the `{{ }}` of an `ExternalSecret` template intact, as [scenario 04](../04-neuvector) uses.
+Each folder is one bundle because each has its own `fleet.yaml`. The `secrets/` bundle is plain manifests on purpose. Fleet applies loose manifests only in a bundle without a Helm chart, and applies them as written, without Helm templating, unless they sit in a `templates/` folder ([`render/helm.go`](https://github.com/rancher/fleet/blob/v0.16.5/internal/helmdeployer/render/helm.go)). That keeps the `{{ }}` of an `ExternalSecret` template intact, which [scenario 04](../04-neuvector) relies on for `neuvector-secret`.
 
 ## 2. The management-cluster bundle
 
-The `rancher/` bundle runs in the `fleet-local` workspace, which targets Rancher's own cluster. It has a two-step start, because the `PushSecret` must name the Secret Rancher creates, and Rancher names that Secret after the client ID it generates.
+The `rancher/` bundle runs in the `fleet-local` workspace, which targets Rancher's management cluster. Deliver it in two passes, the `OIDCClient` first and the `PushSecret` second, because the `PushSecret` must name the Secret Rancher creates, and Rancher names that Secret after the client ID it generates.
 
 1. Create the `dex-oidc-client` GitRepo from [`gitrepos.yaml`](gitrepos.yaml) with `rancher/pushsecret.yaml` moved out of the folder, or apply the `OIDCClient` by hand:
 
@@ -114,13 +108,13 @@ A bundle reports `Ready` when its resources are ready, so a Dex that cannot reac
 
 ## Rotation
 
-To rotate Rancher's client secret, annotate the `OIDCClient` on Rancher's cluster. Rancher replaces the value under the same key, `client-secret-1`, and removes the annotation:
+To rotate Rancher's client secret, annotate the `OIDCClient` on Rancher's management cluster. Rancher replaces the value under the same key, `client-secret-1`, and removes the annotation:
 
 ```sh
 kubectl --context rancher-local annotate oidcclient dex cattle.io/oidc-client-secret-regenerate=client-secret-1
 ```
 
-The `PushSecret` copies the new value on its next refresh (`refreshInterval: 1h`), and each `ExternalSecret` on its next one. Dex reads its environment only at start, so restart it afterwards:
+The `PushSecret` copies the new value on its next refresh (`refreshInterval: 1h`), and each `ExternalSecret` on its next one. Dex reads its environment only at start, so restart it afterward:
 
 ```sh
 kubectl --context downstream -n dex rollout restart deploy/dex
@@ -128,14 +122,23 @@ kubectl --context downstream -n dex rollout restart deploy/dex
 
 ## Removal
 
-Delete the `dex` GitRepo; Fleet uninstalls the bundles from every cluster. If you no longer need the client, also delete the `dex-oidc-client` GitRepo; the kept `OIDCClient` then remains on Rancher's cluster until you delete it with kubectl.
+1. Delete the `dex` GitRepo. Fleet uninstalls the `dex` and `dex-secrets` bundles from every cluster.
+2. If you no longer need the client, delete the `dex-oidc-client` GitRepo too. The kept `OIDCClient` remains on Rancher's management cluster.
+3. Delete the `OIDCClient` with kubectl: `kubectl --context rancher-local delete oidcclient dex`.
 
 ## Validation
 
 Run on 2026-12-22:
 
-- `fleet apply -o -` (Fleet CLI v0.16.5) packs each of the three bundles; `helm template` renders [`dex/values.yaml`](dex/values.yaml), which is byte-identical to scenario 01's; the pinned image runs it in podman and completes a login against a local stand-in for Rancher ([`validation/validate.sh`](../../validation)).
-- A GitRepo on Rancher 2.15.3 (Fleet v0.16.3) pointing at this folder's `dex/` bundle on the branch of this pull request, targeted at one Harvester (RKE2) cluster with `targetNamespace` set to a sandbox namespace labelled `restricted`: Fleet created the bundle, Helm installed chart 0.26.0, the admission controller admitted Dex's pod, and the pod read the hand-made `dex-rancher-oidc` Secret. Dex then exited with `failed to open all connectors (1/1)`, because `rancher.example.com` does not resolve, and the bundle stayed `NotReady`, as described under Verification. Deleting the GitRepo removed the bundle and the Helm release.
+- Offline, with [`validation/validate.sh`](../../validation):
+  - `fleet apply -o -` (Fleet CLI v0.16.5) packs each of the three bundles.
+  - `helm template` renders [`dex/values.yaml`](dex/values.yaml), which is byte-identical to [scenario 01's](../01-deploy-from-rancher-apps).
+  - The pinned image runs it in podman and completes a login against a local stand-in for Rancher.
+- A GitRepo on Rancher 2.15.3 (Fleet v0.16.3) pointed at this folder's `dex/` bundle on a feature branch of this repository, targeted at one Harvester (RKE2) cluster, with `targetNamespace` set to a sandbox namespace labeled `restricted`:
+  - Fleet created the bundle, and Helm installed chart 0.26.0.
+  - The admission controller admitted Dex's pod, and the pod read the hand-made `dex-rancher-oidc` Secret.
+  - Dex then exited with `failed to open all connectors (1/1)`, because `rancher.example.com` does not resolve, and the bundle stayed `NotReady`, as described under [Verification](#verification).
+  - Deleting the GitRepo removed the bundle and the Helm release.
 
 Not run: the `secrets/` and `rancher/` bundles against a real secret store, and the rotation.
 

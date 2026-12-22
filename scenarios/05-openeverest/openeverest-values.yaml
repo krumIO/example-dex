@@ -3,7 +3,7 @@
 #
 # server.oidc and server.rbac are applied at install only: the chart renders the
 # everest-settings and everest-rbac ConfigMaps when .Release.IsInstall and
-# keeps them afterwards. To change them on a running install, edit the
+# keeps them afterward. To change them on a running install, edit the
 # ConfigMaps and restart everest-server (scenario README).
 server:
   oidc:

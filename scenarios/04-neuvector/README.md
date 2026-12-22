@@ -1,21 +1,15 @@
----
-owner: Krumware platform engineering
-version: 0.1.0
-last_updated: 2026-12-22
----
-
 # How to sign in to NeuVector with Rancher through Dex
 
 This guide turns on NeuVector's **Login with OpenID** with Rancher identities, through a Dex of NeuVector's own, and maps Rancher groups to NeuVector roles. Rancher's single sign-on link to NeuVector keeps working next to it.
 
 NeuVector offers two ways to sign in with a Rancher account, and they work differently:
 
-- **Rancher single sign-on.** Rancher's cluster menu links to NeuVector through Rancher's proxy, and NeuVector trusts the Rancher session. The chart enables it with `controller.ranchersso.enabled` and `global.cattle.url`; no OIDC is involved. It works out of the box.
-- **Login with OpenID.** The console's own URL offers an OIDC login. Pointed straight at Rancher's provider, it fails: NeuVector 5.7.0 sends no PKCE challenge, Rancher sends the browser back without a code, and the controller logs `OpenID Connect code not present`. Dex between them fixes that, because Dex uses PKCE towards Rancher and accepts NeuVector's plain confidential client.
+- **Rancher single sign-on.** Rancher's cluster menu links to NeuVector through Rancher's proxy, and NeuVector trusts the Rancher session. The chart enables it with `controller.ranchersso.enabled` and `global.cattle.url`, and no OIDC is involved. Rancher Apps sets both values; Fleet and Helm installs set them in the values ([step 5](#5-neuvector)).
+- **Login with OpenID.** The console's own URL offers **Login with OpenID**. Pointed straight at Rancher's provider, it fails. NeuVector 5.7.0 sends no PKCE challenge ([`auth.go`](https://github.com/neuvector/neuvector/blob/v5.7.0/share/auth/auth.go)), Rancher sends the browser back without a code, and the controller logs `OpenID Connect code not present`. Dex between them fixes that, because Dex uses PKCE toward Rancher and accepts NeuVector's plain confidential client.
 
 The folders are Fleet bundles, and the same files work with Helm and kubectl:
 
-| Folder | Runs on | Contents |
+| Folder | Target cluster | Contents |
 | --- | --- | --- |
 | [`rancher/`](rancher) | Rancher's management cluster | `OIDCClient` `neuvector-dex` |
 | [`dex/`](dex) | The NeuVector cluster | Dex chart 0.26.0 with [`values.yaml`](dex/values.yaml) |
@@ -26,16 +20,16 @@ Contents: [Prerequisites](#prerequisites) · [Login paths](#login-paths) · [1. 
 
 ## Prerequisites
 
-- Rancher 2.15 or 2.16 with the `oidc-provider` feature flag active. Rancher's NeuVector chart is `110.0.5+up2.12.0` for Rancher 2.15 and `111.0.0+up2.12.0` for Rancher 2.16; both ship NeuVector 5.7.0. Use the one for your Rancher in [`neuvector/fleet.yaml`](neuvector/fleet.yaml) and [`neuvector-crd/fleet.yaml`](neuvector-crd/fleet.yaml).
+- Rancher 2.15 or 2.16 with the `oidc-provider` feature flag active. The NeuVector chart from Rancher is `110.0.5+up2.12.0` for Rancher 2.15 and `111.0.0+up2.12.0` for Rancher 2.16; both ship NeuVector 5.7.0. Use the one for your Rancher in [`neuvector/fleet.yaml`](neuvector/fleet.yaml) and [`neuvector-crd/fleet.yaml`](neuvector-crd/fleet.yaml).
 - Host names for NeuVector's console (`neuvector.example.com`) and its Dex (`neuvector-dex.example.com`), with certificates from a CA that both browsers and the NeuVector controller image trust, such as Let's Encrypt. A private CA was not tested.
 - An ingress controller. The examples use RKE2's bundled Traefik.
 - External Secrets, if you use the `ExternalSecret` in [`neuvector-config/`](neuvector-config); otherwise the kubectl commands below.
 
-Rancher's documentation lists "Fleet multi-cluster deployment is not supported" for its NeuVector chart. The bundles here deliver it to one cluster each and work, but that path sits outside Rancher's support statement; installing NeuVector from Rancher Apps and adding Dex with Fleet or Helm stays inside it.
+To stay inside Rancher's support statement, install NeuVector from Rancher Apps and add Dex with Fleet or Helm. [Rancher's documentation](https://documentation.suse.com/cloudnative/rancher-manager/v2.15/en/integrations/neuvector/overview.html) lists "Fleet multi-cluster deployment is not supported" for its NeuVector chart; the bundles here deliver it to one cluster each and work, but outside that statement.
 
 ## Login paths
 
-The following diagram shows both ways in. Only the OpenID path touches Dex.
+The following diagram shows both ways in. Only the Login with OpenID path touches Dex.
 
 ```mermaid
 flowchart LR
@@ -79,7 +73,7 @@ kubectl --context downstream -n neuvector-dex create secret generic neuvector-de
   --from-file=NEUVECTOR_CLIENT_SECRET=<(openssl rand -hex 32)
 ```
 
-NeuVector's admin account gets its first password from the Secret `neuvector-bootstrap-secret`; the chart's `bootstrapPassword` stays empty so the password is never in git. Use at least 8 characters with upper case, lower case and a digit:
+The admin account gets its first password from the Secret `neuvector-bootstrap-secret`; the chart's `bootstrapPassword` stays empty so the password is never in Git. Use at least 8 characters with upper case, lower case and a digit:
 
 ```sh
 kubectl --context downstream create namespace cattle-neuvector-system
@@ -91,7 +85,7 @@ Keep that account as the break-glass login, and store the password you set at th
 
 ## 3. Dex
 
-[`dex/values.yaml`](dex/values.yaml) is scenario 01's configuration with NeuVector's host names and one static client:
+[`dex/values.yaml`](dex/values.yaml) is [scenario 01's](../01-deploy-from-rancher-apps) configuration with NeuVector's host names and one static client:
 
 ```yaml
 staticClients:
@@ -139,7 +133,7 @@ kubectl --context downstream -n cattle-neuvector-system patch deployment neuvect
 [`neuvector/values.yaml`](neuvector/values.yaml) carries the settings that matter here:
 
 - `global.cattle.url` and `global.cattle.clusterName`: Rancher Apps fills these in for single sign-on; Fleet and Helm do not, so set them by hand. The cluster name is the cluster's ID in Rancher (`c-xxxxx`).
-- `controller.ranchersso.enabled: true`: Rancher's single sign-on link.
+- `controller.ranchersso.enabled: true`: the chart turns on Rancher's single sign-on link.
 - `controller.secret.enabled: false`: the controller reads `oidcinitcfg.yaml` from the Secret `neuvector-secret`, which the chart's projected volume mounts when it exists.
 - `ingressController: traefik`: the chart annotates the manager Service so Traefik talks HTTPS to the console, which serves HTTPS itself.
 
@@ -170,7 +164,7 @@ EOF
 
 Leave `neuvector-store-secret` alone. The controller creates it and rotates the keys in it; an `ExternalSecret` that overwrote it would leave the encrypted configuration backups unreadable. Back it up after the first start instead.
 
-Install the charts. With Fleet, the `neuvector-crd/`, `neuvector-config/` and `neuvector/` bundles do it, and `neuvector/` waits for the other two and for Dex through `dependsOn`. Fleet takes the charts straight from Rancher's OCI registry (`helm.repo: oci://registry.suse.com/rancher/catalog/neuvector`), because the index at `charts.rancher.io` points at OCI tags spelled with `_` in place of `+`, which Fleet rejects as a version mismatch. With Helm:
+Install the charts. With Fleet, the `neuvector-crd/`, `neuvector-config/` and `neuvector/` bundles do it, and `neuvector/` waits for the other two and for Dex through `dependsOn`. Fleet takes the charts straight from Rancher's OCI registry (`helm.repo: oci://registry.suse.com/rancher/catalog/neuvector`), because the [index at `charts.rancher.io`](https://charts.rancher.io/index.yaml) points at OCI tags spelled with `_` in place of `+`, which Fleet rejects as a version mismatch. With Helm:
 
 ```sh
 helm upgrade --install neuvector-crd oci://registry.suse.com/rancher/catalog/neuvector-crd \
@@ -178,6 +172,8 @@ helm upgrade --install neuvector-crd oci://registry.suse.com/rancher/catalog/neu
 helm upgrade --install neuvector oci://registry.suse.com/rancher/catalog/neuvector \
   --version 110.0.5+up2.12.0 --kube-context downstream -n cattle-neuvector-system -f neuvector/values.yaml
 ```
+
+On Rancher 2.16, use `--version 111.0.0+up2.12.0` for both charts.
 
 NeuVector's enforcer needs privileged pods, so `cattle-neuvector-system` stays at the Pod Security level `privileged`; only Dex's namespace is `restricted`.
 
@@ -209,23 +205,23 @@ group_mapped_roles:
 
    `Failed to discover OpenID Connect endpoints` means the controller could not reach the issuer when it started (step 4); NeuVector then keeps its previous OpenID settings.
 
-2. Open `https://neuvector.example.com`, choose **Login with OpenID**, sign in to Rancher if asked, and land in NeuVector with the role of your group. NeuVector's OpenID Connect settings page, under **Settings**, shows the issuer and client from `oidcinitcfg.yaml`.
+2. Login with OpenID assigns your group's role. Open `https://neuvector.example.com`, choose **Login with OpenID**, sign in to Rancher if asked, and check that NeuVector shows the role of your group. NeuVector's OpenID Connect settings page, under **Settings**, shows the issuer and client from `oidcinitcfg.yaml`.
 
-3. In Rancher, open the cluster and follow the NeuVector link. Single sign-on still logs you in through Rancher's proxy.
+3. Rancher single sign-on still signs you in. In Rancher, open the cluster and follow the NeuVector link; NeuVector opens through Rancher's proxy without a login page.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | "Authentication failed"; controller log `OpenID Connect code not present` | NeuVector points at Rancher directly, which refuses a request without PKCE. | Point `Issuer` at Dex, not at Rancher. |
-| Controller log `Failed to discover OpenID Connect endpoints` | The controller cannot resolve or reach the issuer, or does not trust its certificate. | Step 4; restart the controller afterwards. |
+| Controller log `Failed to discover OpenID Connect endpoints` | The controller cannot resolve or reach the issuer, or does not trust its certificate. | Step 4; restart the controller afterward. |
 | Dex shows `Unregistered redirect_uri.` | The console's URL differs from the client's redirect URI. | Use exactly `https://<console host>/openId_auth`. |
 | Login works, but the user has no access | No `group_mapped_roles` entry matches, and `Default_Role` is empty. | Check the user's principals and the `groups` scope in Rancher's `OIDCClient` and in `Scopes`. |
 | A change to `neuvector-secret` has no effect | The controller reads it only at start. | `kubectl -n cattle-neuvector-system rollout restart deploy/neuvector-controller-pod` |
 
 ## Removal
 
-Delete the Dex release and namespace, `neuvector-secret`, and the `OIDCClient`. NeuVector keeps working with its admin account and Rancher single sign-on. To turn the OpenID login off without removing anything, set `Enable: false` in `oidcinitcfg.yaml` and restart the controller.
+Delete the Dex release and namespace, `neuvector-secret`, and the `OIDCClient`. NeuVector keeps working with its admin account and Rancher single sign-on. To turn Login with OpenID off without removing anything, set `Enable: false` in `oidcinitcfg.yaml` and restart the controller.
 
 ## Validation
 

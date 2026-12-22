@@ -1,9 +1,3 @@
----
-owner: Krumware platform engineering
-version: 0.1.0
-last_updated: 2026-12-22
----
-
 # How to sign in to OpenEverest with Rancher through Dex
 
 This guide gives OpenEverest (formerly Percona Everest) a single sign-on login with Rancher identities, through Dex, and grants OpenEverest roles by Rancher group.
@@ -16,6 +10,32 @@ The files in this folder:
 - [`dex-values.yaml`](dex-values.yaml): Dex chart values with the public client `openeverest` and CORS for OpenEverest's origin.
 - [`openeverest-values.yaml`](openeverest-values.yaml): OpenEverest chart 1.18.0 values for OIDC and group-based RBAC.
 - [`kustomize/kustomization.yaml`](kustomize/kustomization.yaml): an optional post-render that lets `everest-server` reach the issuer.
+
+The following diagram shows the login. In it, the browser runs the whole OIDC flow against Dex, and only Dex talks to Rancher's token endpoint.
+
+```mermaid
+sequenceDiagram
+    accTitle: OpenEverest login through Dex
+    accDescr: OpenEverest's UI in the browser sends the user to Dex with a PKCE challenge. Dex signs in at Rancher with its own PKCE challenge and client secret. Dex returns a code to the browser, which exchanges it at Dex's token endpoint across origins, allowed by Dex's CORS headers. The browser hands the ID token to everest-server, which verifies it against Dex's keys.
+    participant B as Browser (OpenEverest UI)
+    participant D as Dex
+    participant R as Rancher /oidc
+    participant S as everest-server
+    B->>D: GET /auth (client_id=openeverest, PKCE)
+    D-->>B: Redirect to Rancher (Dex's own PKCE)
+    B->>R: GET /oidc/authorize
+    R-->>B: Redirect to Dex /callback with a code
+    B->>D: GET /callback
+    D->>R: POST /oidc/token (client secret, verifier)
+    D-->>B: Redirect to /login-callback with Dex's code
+    B->>D: POST /token from https://everest.example.com (CORS, verifier, no secret)
+    D-->>B: ID token with groups
+    B->>S: ID token
+    S->>D: GET /keys (verify iss, aud, age)
+    S-->>B: OpenEverest session
+```
+
+*Figure 1. OpenEverest's UI is a public client of Dex; Dex is the confidential client of Rancher.*
 
 Contents: [Prerequisites](#prerequisites) · [1. Registration in Rancher](#1-registration-in-rancher) · [2. Dex](#2-dex) · [3. OpenEverest](#3-openeverest) · [4. Issuer reachability from everest-server](#4-issuer-reachability-from-everest-server) · [Verification](#verification) · [Troubleshooting](#troubleshooting) · [Removal](#removal) · [Validation](#validation) · [Sources](#sources)
 
@@ -64,7 +84,7 @@ staticClients:
       - https://everest.example.com
 ```
 
-- `public: true`: no secret; Dex requires the exact redirect URI instead, and OpenEverest proves the login with PKCE.
+- `public: true`: the client has no secret; Dex requires the exact redirect URI instead, and OpenEverest proves the login with PKCE.
 - `redirectURIs`: OpenEverest's sign-in callback is `<EVEREST_URL>/login-callback`, and its sign-out redirect is `<EVEREST_URL>`.
 - `web.allowedOrigins`: OpenEverest's UI fetches Dex's discovery document and keys and posts to Dex's token endpoint from `https://everest.example.com`, so Dex must send CORS headers for that origin. `Content-Type` is listed so that a preflight asking for it is not refused.
 
@@ -94,14 +114,17 @@ server:
 
 Ask for the `groups` scope: OpenEverest's default is `openid profile email`, and without `groups` its RBAC has only the user's subject to match. Dex's subject is an opaque string derived from the Rancher user ID and the connector, so policies keyed on groups are easier to read and keep. Keep `g, admin, role:admin` so that the built-in `admin` account stays a break-glass login.
 
-On a new install, these values are enough:
+For a new install, these values are enough:
 
 ```sh
 helm upgrade --install everest-core openeverest --repo https://openeverest.io/helm-charts/ --version 1.18.0 \
   --kube-context downstream -n everest-system --create-namespace -f openeverest-values.yaml
 ```
 
-**On an existing install, these two settings do not change anything.** The chart renders the ConfigMaps `everest-settings` and `everest-rbac` only when `.Release.IsInstall` is true, and keeps them afterwards with `helm.sh/resource-policy: keep`, so `helm upgrade` and Fleet leave them as they are. Change them in the cluster instead:
+> [!WARNING]
+> On an existing install, `server.oidc` and `server.rbac` change nothing. The chart renders the ConfigMaps `everest-settings` and `everest-rbac` only when `.Release.IsInstall` is true, and keeps them afterward with `helm.sh/resource-policy: keep`, so `helm upgrade` and Fleet leave them as they are.
+
+On an existing install, change the settings in the cluster instead:
 
 ```sh
 everestctl settings oidc configure --issuer-url https://everest-dex.example.com \
@@ -115,7 +138,7 @@ kubectl --context downstream -n everest-system rollout restart deploy/everest-se
 
 ## 4. Issuer reachability from everest-server
 
-`everest-server` fetches Dex's discovery document when it starts, at the issuer URL, and accepts only ID tokens whose `iss` is that URL. If it cannot fetch the document, for example because cluster DNS cannot resolve `everest-dex.example.com`, the server does not start at all: it exits with `failed to get OIDC provider config`, and password login is unavailable too. Use the same pattern as [scenario 04, step 4](../04-neuvector#4-issuer-reachability-from-the-controller): a Service with a fixed ClusterIP in front of the ingress controller, and a `hostAliases` entry on `everest-server`. The chart has no value for it; [`kustomize/kustomization.yaml`](kustomize/kustomization.yaml) adds it as a Fleet post-render (`kustomize.dir`), or patch the Deployment after each install or upgrade:
+`everest-server` fetches Dex's discovery document when it starts, at the issuer URL, and accepts only ID tokens whose `iss` is that URL. If it cannot fetch the document, for example because cluster DNS cannot resolve `everest-dex.example.com`, the server does not start at all. It exits with `failed to get OIDC provider config`, and password login is unavailable too. Use the same pattern as [scenario 04, step 4](../04-neuvector#4-issuer-reachability-from-the-controller): a Service with a fixed ClusterIP in front of the ingress controller, and a `hostAliases` entry on `everest-server`. The chart has no value for it. With Fleet, [`kustomize/kustomization.yaml`](kustomize/kustomization.yaml) adds it as a post-render (`kustomize.dir`). Without Fleet, patch the Deployment after each install or upgrade:
 
 ```sh
 kubectl --context downstream -n everest-system patch deployment everest-server --type json \
@@ -131,7 +154,7 @@ kubectl --context downstream -n everest-system patch deployment everest-server -
    kubectl --context downstream -n everest-system logs deploy/everest-server | grep -i -E 'oidc|sso'
    ```
 
-   The first command shows the issuer and client ID. The pod is running, and its log has neither `failed to get OIDC provider config` nor `SSO is disabled`.
+   The first command shows the issuer and client ID. `everest-server` is running, and its log has neither `failed to get OIDC provider config` nor `SSO is disabled`.
 
 2. Dex answers OpenEverest's origin:
 
@@ -142,7 +165,7 @@ kubectl --context downstream -n everest-system patch deployment everest-server -
 
    Expected: `Access-Control-Allow-Origin: https://everest.example.com`.
 
-3. Open `https://everest.example.com`, choose the single sign-on login, sign in to Rancher if asked, and land in OpenEverest with the permissions of your group. The browser's developer tools show the request to Dex's `/token` succeeding without a CORS error.
+3. Single sign-on grants your group's permissions. Open `https://everest.example.com`, choose the single sign-on login, sign in to Rancher if asked, and check that OpenEverest shows what your group may see. The browser's developer tools show the request to Dex's `/token` succeeding without a CORS error.
 
 ## Troubleshooting
 
@@ -158,7 +181,14 @@ kubectl --context downstream -n everest-system patch deployment everest-server -
 
 ## Removal
 
-Run `everestctl settings oidc configure` with your previous settings, or remove `oidc.config` from `everest-settings` and restart `everest-server`; password login keeps working throughout. Then delete the Dex release, its namespace and the `OIDCClient`.
+1. Restore OpenEverest's previous login settings. Run `everestctl settings oidc configure` with your previous settings, or remove `oidc.config` from `everest-settings` and restart `everest-server`. Password login keeps working throughout.
+2. Delete the Dex release, its namespace and the `OIDCClient`:
+
+   ```sh
+   helm uninstall everest-dex --kube-context downstream -n everest-dex
+   kubectl --context downstream delete namespace everest-dex
+   kubectl --context rancher-local delete oidcclient everest-dex
+   ```
 
 ## Validation
 
@@ -167,7 +197,7 @@ Run on 2026-12-22 with [`validation/validate.sh`](../../validation):
 - `helm template` renders the `openeverest` chart 1.18.0 with these values: `everest-settings` carries the issuer and `clientId: openeverest`, and `everest-rbac` the group policy. `kustomize build` over that output adds the `hostAliases` entry to `everest-server`.
 - Dex's values render with a `restricted` pod security context, and the pinned image runs them in podman. A login with the public client `openeverest`, PKCE and no secret, which is how OpenEverest's UI signs in, succeeds through Dex against a local stand-in for Rancher, and the ID token carries the stand-in's groups. Dex answers a browser preflight from `https://everest.example.com` to its token endpoint.
 
-Not run: OpenEverest itself. Its OIDC behavior here comes from its documentation and source (`pkg/common/settings.go`, `pkg/oidc/idtoken.go`, `internal/server/everest.go` at v1.18.0), and the `invalid client_secret` failure against Rancher was observed in a production attempt to sign in to OpenEverest with Rancher directly.
+Not run: OpenEverest itself. Its OIDC behavior here comes from its [documentation](https://github.com/openeverest/everest-doc/blob/main/docs/security/sso_idp_integration.md) and source at v1.18.0 ([`settings.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/pkg/common/settings.go), [`idtoken.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/pkg/oidc/idtoken.go), [`everest.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/internal/server/everest.go)), and the `invalid client_secret` failure against Rancher was observed in a production attempt to sign in to OpenEverest with Rancher directly.
 
 ## Sources
 

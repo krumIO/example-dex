@@ -1,9 +1,3 @@
----
-owner: Krumware platform engineering
-version: 0.1.0
-last_updated: 2026-12-22
----
-
 # How to authenticate apps with Rancher through Dex
 
 This guide connects Dex to Rancher's OIDC provider and registers apps with Dex, so that users sign in to those apps with their Rancher account and the apps receive the user's Rancher groups. It covers the four settings that make the chain work: PKCE between Dex and Rancher, the `groups` scope on Rancher's `OIDCClient`, the client type of each app, and CORS for apps that run in the browser.
@@ -11,7 +5,7 @@ This guide connects Dex to Rancher's OIDC provider and registers apps with Dex, 
 The files in this folder:
 
 - [`oidcclient.yaml`](oidcclient.yaml): Dex's registration with Rancher.
-- [`values.yaml`](values.yaml): Dex chart values with Rancher as the upstream, one confidential app, one browser app and a test client. Scenarios 01 and 02 install the same file without the two app clients.
+- [`values.yaml`](values.yaml): Dex chart values with Rancher as the upstream, one confidential app, one browser app and a test client. Scenarios [01](../01-deploy-from-rancher-apps) and [02](../02-deploy-with-fleet) install the same file without the two app clients.
 - [`rancher-oidc-cors.yaml`](rancher-oidc-cors.yaml): optional CORS headers on Rancher's `/oidc` path, for the one case that needs them.
 
 Contents: [Prerequisites](#prerequisites) · [1. Dex's registration in Rancher](#1-dexs-registration-in-rancher) · [2. Rancher's discovery document](#2-ranchers-discovery-document) · [3. Rancher's credentials for Dex](#3-ranchers-credentials-for-dex) · [4. The Rancher connector](#4-the-rancher-connector) · [5. App clients](#5-app-clients) · [6. CORS for browser apps](#6-cors-for-browser-apps) · [7. Installation](#7-installation) · [Verification](#verification) · [Troubleshooting](#troubleshooting) · [Cleanup](#cleanup) · [Validation](#validation) · [Sources](#sources)
@@ -51,7 +45,7 @@ spec:
     - groups
 ```
 
-Without `spec.scopes`, Rancher lets a client ask only for `openid`, `profile` and `offline_access`, and rejects a request for `groups` with `invalid scope: groups`. Rancher's own form under **Users & Authentication > OIDC Apps** has no field for scopes, so create the client with kubectl, or add the field afterwards with **Edit YAML**.
+Without `spec.scopes`, Rancher lets a client ask only for `openid`, `profile` and `offline_access`, and rejects a request for `groups` with `invalid scope: groups`. Rancher's own form under **Users & Authentication > OIDC Apps** has no field for scopes, so create the client with kubectl, or add the field afterward with **Edit YAML**.
 
 ```sh
 kubectl --context rancher-local apply -f oidcclient.yaml
@@ -95,7 +89,7 @@ kubectl --context downstream -n dex create secret generic dex-rancher-oidc \
       get secret "$CLIENT_ID" -o jsonpath='{.data.client-secret-1}' | base64 -d)
 ```
 
-The process substitution hands the secret to kubectl as a file, so it appears neither on screen nor in the shell history. For a GitOps setup, [scenario 02](../02-deploy-with-fleet) copies the secret into a secret store with a `PushSecret` on Rancher's cluster and back out with an `ExternalSecret` on the downstream cluster.
+The process substitution hands the secret to kubectl as a file, so it appears neither on screen nor in the shell history. For a GitOps setup, [scenario 02](../02-deploy-with-fleet) copies the secret into a secret store with a `PushSecret` on Rancher's management cluster and back out with an `ExternalSecret` on the downstream cluster.
 
 Dex reads both variables only when it starts. After a rotation (Rancher's `cattle.io/oidc-client-secret-regenerate` annotation), update the Secret and restart Dex with `kubectl -n dex rollout restart deploy/dex`.
 
@@ -123,11 +117,11 @@ connectors:
 
 - `clientID` and `clientSecret` are expanded from the environment. Dex does that in connector configuration while `DEX_EXPAND_ENV` is true, its default.
 - `redirectURI` must be Dex's issuer followed by `/callback`, and the same URL must be in the `OIDCClient`'s `redirectURIs`.
-- `pkceChallenge: S256` makes Dex send an S256 code challenge with every request to Rancher and the matching verifier with every token exchange. PKCE support in Dex's oidc connector dates from v2.45.0. Left empty, Dex would pick S256 from Rancher's discovery document; setting it removes that dependency.
+- `pkceChallenge: S256` makes Dex send an S256 code challenge with every request to Rancher and the matching verifier with every token exchange. PKCE support in Dex's `oidc` connector dates from v2.45.0 ([dexidp/dex#3777](https://github.com/dexidp/dex/pull/3777)). Left empty, Dex would pick S256 from Rancher's discovery document; setting it removes that dependency.
 - `scopes` replaces Dex's default of `profile email`. Rancher issues no `email` claim, and an `OIDCClient` without `email` in `spec.scopes` refuses the request. Dex adds `openid` itself.
 - `insecureEnableGroups: true` makes Dex read the `groups` claim, and `getUserInfo: true` merges the claims from Rancher's userinfo endpoint.
 
-Rancher's group values are its group principal names, such as `github_team://<team ID>` or `github_org://<org ID>`, and Dex passes them on unchanged. Apps map these strings to roles, so use them verbatim. To list a user's principals with their display names, read the user's `UserAttribute` on Rancher's cluster (the user ID is the `u-...` name in **Users & Authentication > Users**):
+Rancher's group values are its group principal names, such as `github_team://<team ID>` or `github_org://<org ID>`, and Dex passes them on unchanged. Apps map these strings to roles, so use them verbatim. To list a user's principals with their display names, read the user's `UserAttribute` on Rancher's management cluster (the user ID is the `u-...` name in **Users & Authentication > Users**):
 
 ```sh
 kubectl --context rancher-local get userattribute <user ID> \
@@ -136,19 +130,7 @@ kubectl --context rancher-local get userattribute <user ID> \
 
 ## 5. App clients
 
-Dex offers each app the kind of client that app supports. The two kinds differ in where the code exchange happens:
-
-| | Confidential client | Public client |
-| --- | --- | --- |
-| Runs | On a server | In the browser, or on a user's machine |
-| Holds a secret | Yes | No |
-| PKCE from the app | Optional | Required |
-| Exchanges the code | Its server, at Dex's token endpoint | The browser, at Dex's token endpoint |
-| Needs CORS on Dex | No | Yes, for browser apps |
-| Examples | NeuVector, Grafana, oauth2-proxy | OpenEverest's UI, single-page apps, CLIs |
-| Dex configuration | `secretEnv` (or `secret`) | `public: true` |
-
-Towards Rancher, Dex is always the confidential client, and it always uses PKCE. That is what lets both kinds of app work with a provider that demands both.
+Give each server-side app a confidential client (`secretEnv`), and each browser app or CLI a public client (`public: true`) that uses PKCE. The [README](../../README.md#dex-between-rancher-and-apps) compares the two kinds. Toward Rancher, Dex stays a confidential client that uses PKCE whatever kind each app is.
 
 The static clients in [`values.yaml`](values.yaml):
 
@@ -192,7 +174,7 @@ web:
 
 Dex applies these headers to its discovery, token, keys and userinfo endpoints. It always allows the request headers Accept, Accept-Language, Content-Language and Origin; a browser preflight that asks for any other header, such as `Content-Type: application/json`, gets HTTP 403 unless the header is listed here.
 
-Rancher needs no CORS change for apps that sign in through Dex, because the browser never calls Rancher's endpoints from JavaScript; it only follows redirects. Rancher's provider sends no usable CORS headers of its own. [`rancher-oidc-cors.yaml`](rancher-oidc-cors.yaml) adds them on `/oidc` with a Traefik `Middleware` and `IngressRoute`, for the rare app whose server holds the secret but whose browser code reads Rancher's keys or userinfo. It does not let a browser-only app sign in at Rancher directly: Rancher still requires the client secret at its token endpoint, with or without PKCE.
+Rancher needs no CORS change for apps that sign in through Dex, because the browser never calls Rancher's endpoints from JavaScript; it only follows redirects. The provider itself sends no usable CORS headers ([`provider.go`](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/provider.go)). [`rancher-oidc-cors.yaml`](rancher-oidc-cors.yaml) adds them on `/oidc` with a Traefik `Middleware` and `IngressRoute`, for the rare app whose server holds the secret but whose browser code reads Rancher's keys or userinfo. It does not let a browser-only app sign in at Rancher directly, because Rancher still requires the client secret at its token endpoint, with or without PKCE.
 
 ## 7. Installation
 
@@ -204,7 +186,7 @@ helm upgrade --install dex dex --repo https://charts.dexidp.io --version 0.26.0 
 kubectl --context downstream -n dex rollout status deploy/dex
 ```
 
-The chart puts a checksum of the configuration on the pod, so a change to `config` restarts Dex. A change to a Secret does not; restart Dex yourself after one.
+Because the chart puts a checksum of the configuration on the pod, a change to `config` restarts Dex. A change to a Secret does not; restart Dex yourself after one.
 
 ## Verification
 
@@ -243,7 +225,7 @@ Remove the `login-check` client from the values once your apps work.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Dex restarts; its log ends with `failed to open all connectors (1/1)` | Dex cannot fetch `https://rancher.example.com/oidc/.well-known/openid-configuration` (DNS, network or certificate). Dex exits when no connector opens. | Fix name resolution or trust from the Dex pod; see scenario 04 for the `hostAliases` pattern. |
+| Dex restarts; its log ends with `failed to open all connectors (1/1)` | Dex cannot fetch `https://rancher.example.com/oidc/.well-known/openid-configuration` (DNS, network or certificate), and exits when no connector opens. | Fix name resolution or trust from the Dex pod; see [scenario 04](../04-neuvector) for the `hostAliases` pattern. |
 | Rancher sends the browser back with `invalid_scope` and `invalid scope: groups` | The `OIDCClient` has no `groups` in `spec.scopes`. | Add it (step 1). |
 | Rancher shows `redirect_uri is not registered` | Dex's callback differs from `spec.redirectURIs`. | Make both `https://dex.example.com/callback`. |
 | Dex's log shows `failed to get token` with `invalid client_secret` | The Secret holds an old or wrong secret, or Dex has not restarted since it changed. | Repeat step 3 and restart Dex. |
@@ -268,9 +250,9 @@ Run on 2026-12-22 with [`validation/validate.sh`](../../validation):
 - `helm template` with chart 0.26.0 renders these values with the image pinned by digest and a `restricted` pod security context.
 - The pinned image runs this configuration in podman as UID 1001, with a read-only root filesystem and no capabilities; Dex starts with unknown configuration keys and connector failures treated as fatal, and serves the expected discovery document.
 - Against a local stand-in for Rancher that enforces S256 PKCE and the client secret: `example-app` signs in without PKCE and receives the stand-in's `github_team://` groups; Dex sent S256 upstream in every login; `example-app` without its secret is refused at the token endpoint; `example-spa` signs in with PKCE and no secret; CORS headers appear for `https://spa.example.com` and not for another origin.
-- On a Harvester (RKE2) cluster managed by Rancher 2.15.3, the same connector configuration, installed through Rancher Apps in scenario 01, redirected to Rancher's `/oidc/authorize` with `code_challenge_method=S256` and `scope=openid profile groups` (verification step 2).
+- On a Harvester (RKE2) cluster managed by Rancher 2.15.3, the same connector configuration, installed through Rancher Apps in [scenario 01](../01-deploy-from-rancher-apps), redirected to Rancher's `/oidc/authorize` with `code_challenge_method=S256` and `scope=openid profile groups` (verification step 2).
 
-Not run: a complete login against a real Rancher provider with these exact values. The configuration of scenario 04, which uses the same connector settings, signs users in to NeuVector against Rancher 2.15.3 in production, groups included.
+Not run: a complete login against a real Rancher provider with these exact values. The configuration of [scenario 04](../04-neuvector), which uses the same connector settings, signs users in to NeuVector against Rancher 2.15.3 in production, groups included.
 
 ## Sources
 

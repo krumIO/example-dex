@@ -1,26 +1,20 @@
----
-owner: Krumware platform engineering
-version: 0.1.0
-last_updated: 2026-12-22
----
-
 # How to share one Dex between NeuVector, OpenEverest and Epinio
 
-This guide runs one Dex for several apps on a cluster: one issuer (`https://dex.example.com`), one Rancher connector, one `OIDCClient` in Rancher, and one static client per app. NeuVector and OpenEverest sign in at the shared Dex directly. Epinio keeps the Dex its chart deploys, because Epinio's server is built around that Dex, and that Dex signs in at the shared one. The end of the guide weighs this layout against one Dex per app, as in scenarios 04 and 05.
+This guide runs one Dex for several apps on a cluster: one issuer (`https://dex.example.com`), one Rancher connector, one `OIDCClient` in Rancher, and one static client per app. NeuVector and OpenEverest sign in at the shared Dex directly. Epinio keeps the Dex its chart deploys, because Epinio's server is built around that Dex, and that Dex signs in at the shared one. The [README](../../README.md#one-dex-or-several) weighs this layout against one Dex per app, as in scenarios [04](../04-neuvector) and [05](../05-openeverest).
 
-The files in this folder:
+Files in this folder:
 
 - [`oidcclient.yaml`](oidcclient.yaml): the shared Dex's registration with Rancher.
 - [`dex-values.yaml`](dex-values.yaml): the shared Dex, with Kubernetes storage, two replicas and three static clients.
 - [`epinio-values.yaml`](epinio-values.yaml): Epinio chart 1.14.5 values that point Epinio's Dex at the shared Dex.
 
-Contents: [Prerequisites](#prerequisites) · [Layout](#layout) · [1. Registration in Rancher](#1-registration-in-rancher) · [2. Secrets](#2-secrets) · [3. The shared Dex](#3-the-shared-dex) · [4. NeuVector and OpenEverest](#4-neuvector-and-openeverest) · [5. Epinio](#5-epinio) · [Verification](#verification) · [Shared or per-app Dex](#shared-or-per-app-dex) · [Removal](#removal) · [Validation](#validation) · [Sources](#sources)
+Contents: [Prerequisites](#prerequisites) · [Layout](#layout) · [1. Registration in Rancher](#1-registration-in-rancher) · [2. Secrets](#2-secrets) · [3. The shared Dex](#3-the-shared-dex) · [4. NeuVector and OpenEverest](#4-neuvector-and-openeverest) · [5. Epinio](#5-epinio) · [Verification](#verification) · [Removal](#removal) · [Validation](#validation) · [Sources](#sources)
 
 ## Prerequisites
 
 - Everything listed in [scenario 03](../03-rancher-upstream-with-pkce#prerequisites).
-- Permission to create cluster-scoped objects: with `kubernetes` storage, the chart creates a ClusterRole that lets Dex create its CRDs.
-- NeuVector, OpenEverest and Epinio installed, or about to be, as in scenarios 04 and 05 and Epinio's own documentation.
+- Permission to create cluster-scoped objects, because with `kubernetes` storage the chart creates a ClusterRole that lets Dex create its CRDs.
+- NeuVector, OpenEverest and Epinio installed, or about to be, as in scenarios [04](../04-neuvector) and [05](../05-openeverest) and [Epinio's documentation](https://docs.epinio.io/).
 
 ## Layout
 
@@ -57,11 +51,11 @@ Each value also goes to its app: NeuVector reads its secret from `oidcinitcfg.ya
 
 ## 3. The shared Dex
 
-[`dex-values.yaml`](dex-values.yaml) differs from the single-app Dex of scenarios 04 and 05 in three ways:
+[`dex-values.yaml`](dex-values.yaml) differs from the single-app Dex of scenarios [04](../04-neuvector) and [05](../05-openeverest) in three ways:
 
-- **Storage.** `kubernetes` keeps signing keys, refresh tokens and logins in progress in custom resources. Two replicas then share one set of keys; with `memory`, each replica would sign with keys of its own and an app could fetch keys from the wrong one.
-- **Replicas.** Two, with a `PodDisruptionBudget` of one unavailable, because one Dex outage would now stop logins to three apps.
-- **Clients.** `neuvector` (confidential), `openeverest` (public, with OpenEverest's origin in `web.allowedOrigins`), and `epinio` (confidential, for Epinio's Dex).
+- The `kubernetes` storage type keeps signing keys, refresh tokens and logins in progress in custom resources. Two replicas then share one set of keys; with `memory`, each replica would sign with keys of its own and an app could fetch keys from the wrong one.
+- The values run two replicas, with a `PodDisruptionBudget` of one unavailable, because one Dex outage would now stop logins to three apps.
+- The values define three clients: `neuvector` (confidential), `openeverest` (public, with OpenEverest's origin in `web.allowedOrigins`), and `epinio` (confidential, for Epinio's Dex).
 
 ```sh
 helm upgrade --install dex dex --repo https://charts.dexidp.io --version 0.26.0 \
@@ -80,7 +74,7 @@ Follow [scenario 04](../04-neuvector) and [scenario 05](../05-openeverest) witho
 
 ## 5. Epinio
 
-Epinio's server reads its Dex's issuer, endpoint and client secret from the Secret `dex-config`, which Epinio's chart renders together with Epinio's own static clients (`epinio-api`, `epinio-cli`, `epinio-ui`). Epinio therefore keeps that Dex, and [`epinio-values.yaml`](epinio-values.yaml) gives it one connector, to the shared Dex:
+Epinio's server reads its Dex's issuer, endpoint and client secret from the Secret `dex-config`, which Epinio's chart renders together with Epinio's own static clients (`epinio-api`, `epinio-cli`, `epinio-ui`). For that reason, Epinio keeps that Dex, and [`epinio-values.yaml`](epinio-values.yaml) gives it one connector, to the shared Dex:
 
 ```yaml
 dex:
@@ -107,8 +101,8 @@ dex:
 ```
 
 - `claimMapping.email: name`: Rancher issues no email, and Epinio names its users by email, so Epinio's Dex takes the Rancher display name from `name` instead.
-- `promptType: ""`: Epinio's CLI asks for `offline_access`, and for such a login Dex's oidc connector would send `prompt=consent`, which makes the shared Dex show its approval page even with `skipApprovalScreen`. An empty prompt type sends no `prompt`.
-- `rolesMapping`: Epinio roles for Rancher groups. The group IDs reach Epinio unchanged through both Dex instances. Users in no mapped group get Epinio's default `user` role.
+- `promptType: ""`: Epinio's CLI asks for `offline_access`, and for such a login Dex's `oidc` connector would send `prompt=consent`, which makes the shared Dex show its approval page even with `skipApprovalScreen`. An empty prompt type sends no `prompt`.
+- `rolesMapping`: Epinio's Dex maps Rancher groups to Epinio roles. The group IDs reach Epinio unchanged through both Dex instances. Users in no mapped group get Epinio's default `user` role.
 - `staticPasswords: []` and `enablePasswordDB: false`: without them, the chart adds the local users `admin@epinio.io` and `epinio@epinio.io` with the password `password`.
 
 Give Epinio's Dex the client secret, then install or upgrade Epinio, and restart its Dex, which reads its configuration only at start:
@@ -122,9 +116,9 @@ helm upgrade --install epinio epinio --repo https://epinio.github.io/helm-charts
 kubectl --context downstream -n epinio rollout restart deploy/dex
 ```
 
-Epinio's Dex pod must reach `https://dex.example.com` like the other apps do; the reachability notes of scenario 04, step 4, apply to it too.
+Epinio's Dex pod must reach `https://dex.example.com` like the other apps do; the reachability notes of [scenario 04](../04-neuvector), step 4, apply to it too.
 
-Epinio's own Dex image, `ghcr.io/epinio/dex:v2.45.1-epinio-pkce`, is upstream Dex: its binary was built from a commit whose source tree is identical to dexidp/dex `master` of 2026-03-09, which Dex v2.46.0 contains. Nothing Epinio-specific is needed for this chain.
+The image Epinio's chart deploys, `ghcr.io/epinio/dex:v2.45.1-epinio-pkce`, is built from upstream Dex code ([reference](../../docs/reference.md#pinned-versions)), so nothing Epinio-specific is needed for this chain.
 
 ## Verification
 
@@ -147,37 +141,33 @@ Epinio's own Dex image, `ghcr.io/epinio/dex:v2.45.1-epinio-pkce`, is upstream De
 
    The browser goes to Epinio's Dex, then to the shared Dex, then to Rancher, and back without an approval page. `epinio info` reports `OIDC enabled: true`, and `epinio namespace list` works with the role your group maps to.
 
-## Shared or per-app Dex
-
-| | One shared Dex | One Dex per app |
-| --- | --- | --- |
-| Rancher `OIDCClient` resources and secrets to rotate | One | One per app |
-| Upstream change (for example Google instead of Rancher) | One configuration | Every Dex |
-| Effect of a Dex outage or a bad change | Every app's login stops | One app's login stops |
-| Restarts | Each client change restarts the shared Dex, for all apps | Each Dex restarts alone |
-| Storage and RBAC | `kubernetes` storage for two replicas: CRDs and a ClusterRole | `memory`, one replica, no Kubernetes API access |
-| Who owns the configuration | One values file that several app teams change | Each app's team |
-| Single sign-on between apps | No more than per-app: Dex keeps no browser session by default, so the Rancher session is what spares a second password | Same |
-
-Rancher's session gives users single sign-on across apps either way, so sharing Dex buys fewer moving parts on the Rancher side at the cost of a larger blast radius. A shared Dex fits a cluster run by one platform team; per-app Dex fits apps run by different teams, or an app that must keep working while another app's Dex is changed.
-
-Epinio's own Dex is not a good shared Dex. Its chart writes `web.allowedOrigins` from the Rancher URL only and refuses a `web` key in `dex.extraConfig`, so browser apps such as OpenEverest cannot get CORS headers from it. Confidential clients such as NeuVector could use it through `dex.extraStaticClients`, but every change then goes through Epinio's chart and restarts Epinio's logins.
-
 ## Removal
 
-Point each app back at its own Dex, or at none, before you remove the shared Dex. Then uninstall it, delete its Secrets and the `OIDCClient`, and delete the CRDs Dex created if no other Dex uses them:
+1. Point each app back at its own Dex, or at none.
+2. Uninstall the shared Dex, and delete its Secrets and the `OIDCClient`:
 
-```sh
-helm uninstall dex --kube-context downstream -n dex
-kubectl --context downstream get crd -o name | grep dex.coreos.com
-```
+   ```sh
+   helm uninstall dex --kube-context downstream -n dex
+   kubectl --context downstream -n dex delete secret dex-rancher-oidc dex-clients
+   kubectl --context rancher-local delete oidcclient dex
+   ```
+
+3. If no other Dex in the cluster uses them, delete the CRDs Dex created:
+
+   ```sh
+   kubectl --context downstream get crd -o name | grep 'dex.coreos.com' \
+     | xargs kubectl --context downstream delete
+   ```
 
 ## Validation
 
 Run on 2026-12-22 with [`validation/validate.sh`](../../validation):
 
 - `helm template` renders [`dex-values.yaml`](dex-values.yaml) with a `restricted` pod security context, and Epinio chart 1.14.5 with [`epinio-values.yaml`](epinio-values.yaml); the rendered `dex-config` Secret carries the `shared-dex` connector.
-- In podman, with storage switched to `memory` because `kubernetes` storage needs a cluster: the shared Dex starts with its connector to a local stand-in for Rancher; the `neuvector` client signs in without PKCE and the `openeverest` client with PKCE and no secret. Epinio's Dex then ran with Epinio's own image and the configuration Epinio's chart rendered, and a login with the `epinio-cli` client went through Epinio's Dex, the shared Dex and the stand-in without an approval page: the ID token from Epinio's Dex carried the stand-in's groups and the display name as `email`.
+- In podman, with storage switched to `memory` because `kubernetes` storage needs a cluster:
+  - The shared Dex starts with its connector to a local stand-in for Rancher.
+  - The `neuvector` client signs in without PKCE, and the `openeverest` client with PKCE and no secret.
+  - Epinio's Dex runs with Epinio's own image and the configuration Epinio's chart renders. A login with the `epinio-cli` client goes through Epinio's Dex, the shared Dex and the stand-in without an approval page, and the ID token from Epinio's Dex carries the stand-in's groups and the display name as `email`.
 
 Not run: the shared Dex with `kubernetes` storage and two replicas, Epinio's server, and a refresh of an Epinio CLI token through the chain.
 

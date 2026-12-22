@@ -60,7 +60,7 @@ config:
   staticClients:
     # Confidential: a server-side app that keeps a secret and exchanges the code
     # itself. It may or may not send PKCE; Dex accepts both, and always uses
-    # PKCE towards Rancher.
+    # PKCE toward Rancher.
     - id: example-app
       name: Example app
       secretEnv: EXAMPLE_APP_SECRET

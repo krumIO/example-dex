@@ -20,7 +20,7 @@ helm:
     - values.yaml
 # No dependsOn on the secrets bundle: Dex's envFrom is not optional, so its pod
 # waits in CreateContainerConfigError until dex-rancher-oidc exists and starts
-# on its own afterwards. Add one if you prefer Fleet to hold the release back:
+# on its own afterward. Add one if you prefer Fleet to hold the release back:
 # dependsOn:
 #   - selector:
 #       matchLabels:

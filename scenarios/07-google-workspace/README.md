@@ -1,12 +1,6 @@
----
-owner: Krumware platform engineering
-version: 0.1.0
-last_updated: 2026-12-22
----
-
 # How to sign in through Dex with Google Workspace and its groups
 
-This guide makes Google Workspace Dex's upstream identity provider, with group membership: users sign in with their Workspace account, and Dex adds the Google groups they belong to as a `groups` claim, which apps map to roles as they map Rancher's groups in the other scenarios. Use it in place of Rancher as the upstream, or next to it as a second connector.
+This guide makes Google Workspace Dex's upstream identity provider, with group membership. Users sign in with their Workspace account, and Dex adds the Google groups they belong to as a `groups` claim. Apps map those groups to roles, as they map Rancher's groups in the other scenarios. Use it in place of Rancher as the upstream, or next to it as a second connector.
 
 Google's ID token carries no groups. Dex's Google connector reads them from the Admin SDK Directory API, as a service account that impersonates a Workspace user through domain-wide delegation. Most of this guide is that Google-side setup.
 
@@ -48,11 +42,11 @@ In the Google Cloud console, in your project:
 ## 2. Service account and Admin SDK
 
 1. Open **APIs & Services > Library**, search for **Admin SDK API**, and enable it.
-2. In **IAM & Admin > Service accounts**, create a service account, for example `dex-groups`. It needs no IAM roles: what it may read is set in the Workspace Admin console, not in Cloud IAM.
-3. On the service account's **Details** page, copy its **Unique ID**, a number. The Admin console calls it the client ID.
+2. In **IAM & Admin > Service accounts**, create a service account, for example `dex-groups`. It needs no IAM roles, because the Google Admin console, not Cloud IAM, sets what it may read.
+3. On the service account's **Details** page, copy its **Unique ID**, a number. The Google Admin console calls it the client ID.
 4. Under **Keys**, choose **Add key > Create new key > JSON**. Keep the downloaded file until step 5, then delete it.
 
-If key creation is refused, the organization policy `iam.managed.disableServiceAccountKeyCreation` is enforced; Google enforces it by default on organizations created on or after 2024-05-03. An organization policy administrator can exempt this one project. Dex can also use Application Default Credentials instead of a key file, but only where a metadata server provides them, such as GKE or Compute Engine, which a Rancher-managed RKE2 cluster usually is not.
+If key creation is refused, the organization policy `iam.managed.disableServiceAccountKeyCreation` is enforced; [Google enforces it by default](https://docs.cloud.google.com/organization-policy/restrict-service-accounts) on organizations created on or after 2024-05-03. An organization policy administrator can exempt this one project. Dex can also use Application Default Credentials instead of a key file, but only where a metadata server provides them, such as GKE or Compute Engine, which a Rancher-managed RKE2 cluster usually is not.
 
 ## 3. Domain-wide delegation
 
@@ -65,13 +59,13 @@ As a Workspace super administrator, in the Google Admin console:
    https://www.googleapis.com/auth/admin.directory.group.readonly
    ```
 
-3. Click **Authorize**. Google says the change can take up to 24 hours to apply.
+3. Click **Authorize**. [Google says](https://developers.google.com/workspace/admin/directory/v1/guides/delegation) the change can take up to 24 hours to apply.
 
 Delegate that scope only. Domain-wide delegation lets the service account act as any user of the domain within the scopes you list, so this list is the service account's whole power.
 
 ## 4. The impersonated user
 
-The service account calls the Directory API as a Workspace user. Choose one whose admin role allows reading groups, for example a dedicated user `dex-groups@example.com` with the **Groups Reader** admin role (**Account > Admin roles** in the Admin console), rather than a super administrator. Dex's configuration names that user per domain:
+The service account calls the Directory API as a Workspace user. Choose one whose admin role allows reading groups, for example a dedicated user `dex-groups@example.com` with the **Groups Reader** admin role (**Account > Admin roles** in the Google Admin console), rather than a super administrator. Dex's configuration names that user per domain:
 
 ```yaml
 domainToAdminEmail:
@@ -144,7 +138,7 @@ To keep Rancher as a second way in, add the `rancher` connector from [scenario 0
    kubectl --context downstream -n dex logs deploy/dex | grep -i connector
    ```
 
-2. A login returns your groups. On a machine with a browser:
+2. The `login-check` client returns your groups. On a machine with a browser:
 
    ```sh
    python3 ../../tools/login-check.py --issuer https://dex.example.com --connector google \
@@ -181,7 +175,7 @@ Run on 2026-12-22:
 - In podman, with a throwaway service account key and fake OAuth credentials: Dex starts with the Google connector opened, connector failures and unknown configuration keys being fatal, and `/auth` with `connector_id=google` redirects to `accounts.google.com` with `hd=example.com`.
 - On a Harvester (RKE2) cluster, in a namespace enforcing `restricted`, the chart installed with these values and throwaway credentials, and Dex started with the Google connector opened. That shows the pod, running as UID 1001 with `fsGroup` 1001, read the key from its Secret.
 
-Not run: a sign-in with a real Workspace account, and the Directory API call that reads groups; this repository had no Workspace domain to test against.
+Not run: a login with a real Workspace account, and the Directory API call that reads groups; this repository had no Workspace domain to test against.
 
 ## Sources
 
