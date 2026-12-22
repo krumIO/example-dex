@@ -25,7 +25,7 @@ Rancher 2.12 and later can act as an OIDC provider for other apps: you register 
 
 Two kinds of app fail against it. NeuVector 5.7.0's OIDC client sends no PKCE challenge, so Rancher refuses the login at the first step. OpenEverest's UI is a browser app with no client secret, so Rancher refuses it at the token exchange. Dex fixes both by sitting in the middle: towards Rancher it is a confidential client that uses PKCE, and towards each app it offers the kind of client that app supports.
 
-The following diagram shows the login path for one app. The browser meets Dex twice and Rancher once; only Dex talks to Rancher's token endpoint.
+The following diagram shows the login path for one app. In it, the browser meets Dex twice and Rancher once, and only Dex talks to Rancher's token endpoint.
 
 ```mermaid
 sequenceDiagram

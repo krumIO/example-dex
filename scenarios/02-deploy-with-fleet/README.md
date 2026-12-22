@@ -128,7 +128,7 @@ kubectl --context downstream -n dex rollout restart deploy/dex
 
 ## Removal
 
-Delete the `dex` GitRepo; Fleet uninstalls the bundles from every cluster. Delete the `dex-oidc-client` GitRepo too if you no longer need the client; the kept `OIDCClient` then remains on Rancher's cluster until you delete it with kubectl.
+Delete the `dex` GitRepo; Fleet uninstalls the bundles from every cluster. If you no longer need the client, also delete the `dex-oidc-client` GitRepo; the kept `OIDCClient` then remains on Rancher's cluster until you delete it with kubectl.
 
 ## Validation
 

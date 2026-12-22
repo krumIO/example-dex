@@ -48,7 +48,7 @@ In the Google Cloud console, in your project:
 ## 2. Service account and Admin SDK
 
 1. Open **APIs & Services > Library**, search for **Admin SDK API**, and enable it.
-2. Open **IAM & Admin > Service accounts** and create a service account, for example `dex-groups`. It needs no IAM roles: what it may read is set in the Workspace Admin console, not in Cloud IAM.
+2. In **IAM & Admin > Service accounts**, create a service account, for example `dex-groups`. It needs no IAM roles: what it may read is set in the Workspace Admin console, not in Cloud IAM.
 3. On the service account's **Details** page, copy its **Unique ID**, a number. The Admin console calls it the client ID.
 4. Under **Keys**, choose **Add key > Create new key > JSON**. Keep the downloaded file until step 5, then delete it.
 
@@ -137,7 +137,7 @@ To keep Rancher as a second way in, add the `rancher` connector from [scenario 0
 
 ## Verification
 
-1. Dex started with the connector. Dex exits when its only connector fails to open, so a running pod means the key file was readable and `domainToAdminEmail` was set:
+1. Dex started with the connector. A running pod shows that the key file was readable and `domainToAdminEmail` was set, because Dex exits when its only connector fails to open.
 
    ```sh
    kubectl --context downstream -n dex rollout status deploy/dex

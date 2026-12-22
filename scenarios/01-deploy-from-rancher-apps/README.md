@@ -8,7 +8,7 @@ last_updated: 2026-12-22
 
 This guide installs Dex on a downstream cluster through Rancher's **Apps** pages, with Rancher's own OIDC provider as Dex's upstream. You add the Dex chart repository, create a namespace that enforces the Pod Security Standard `restricted`, register Dex with Rancher, store Rancher's client credentials in a Secret, and install Dex chart 0.26.0 with [`values.yaml`](values.yaml).
 
-[Scenario 03](../03-rancher-upstream-with-pkce) explains every Dex setting in these values. [Scenario 02](../02-deploy-with-fleet) installs the same file with Fleet, which suits more than one cluster.
+[Scenario 03](../03-rancher-upstream-with-pkce) explains every Dex setting in these values. For more than one cluster, [scenario 02](../02-deploy-with-fleet) installs the same file with Fleet.
 
 Contents: [Prerequisites](#prerequisites) · [1. Chart repository](#1-chart-repository) · [2. Namespace](#2-namespace) · [3. Registration in Rancher](#3-registration-in-rancher) · [4. Rancher's credentials](#4-ranchers-credentials) · [5. Chart installation](#5-chart-installation) · [Verification](#verification) · [Troubleshooting](#troubleshooting) · [Uninstalling](#uninstalling) · [Validation](#validation) · [Sources](#sources)
 

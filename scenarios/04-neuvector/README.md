@@ -143,7 +143,7 @@ kubectl --context downstream -n cattle-neuvector-system patch deployment neuvect
 - `controller.secret.enabled: false`: the controller reads `oidcinitcfg.yaml` from the Secret `neuvector-secret`, which the chart's projected volume mounts when it exists.
 - `ingressController: traefik`: the chart annotates the manager Service so Traefik talks HTTPS to the console, which serves HTTPS itself.
 
-Create `neuvector-secret` before NeuVector starts. With External Secrets, adapt [`neuvector-config/externalsecret-neuvector-secret.yaml`](neuvector-config/externalsecret-neuvector-secret.yaml) to your store, and keep it in a bundle of plain manifests, where Fleet applies its `{{ }}` template untouched. With kubectl, read the client secret straight from Dex's Secret:
+Create `neuvector-secret` before NeuVector starts. With External Secrets, adapt [`neuvector-config/externalsecret-neuvector-secret.yaml`](neuvector-config/externalsecret-neuvector-secret.yaml) to your store, and keep it in a bundle of plain manifests, where Fleet applies its `{{ }}` template untouched. Without External Secrets, read the client secret straight from Dex's Secret with kubectl:
 
 ```sh
 kubectl --context downstream -n cattle-neuvector-system create secret generic neuvector-secret \

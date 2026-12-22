@@ -123,7 +123,7 @@ connectors:
 
 - `clientID` and `clientSecret` are expanded from the environment. Dex does that in connector configuration while `DEX_EXPAND_ENV` is true, its default.
 - `redirectURI` must be Dex's issuer followed by `/callback`, and the same URL must be in the `OIDCClient`'s `redirectURIs`.
-- `pkceChallenge: S256` makes Dex send an S256 code challenge with every request to Rancher and the matching verifier with every token exchange. Dex has supported PKCE in its oidc connector since v2.45.0. Left empty, Dex would pick S256 from Rancher's discovery document; setting it removes that dependency.
+- `pkceChallenge: S256` makes Dex send an S256 code challenge with every request to Rancher and the matching verifier with every token exchange. PKCE support in Dex's oidc connector dates from v2.45.0. Left empty, Dex would pick S256 from Rancher's discovery document; setting it removes that dependency.
 - `scopes` replaces Dex's default of `profile email`. Rancher issues no `email` claim, and an `OIDCClient` without `email` in `spec.scopes` refuses the request. Dex adds `openid` itself.
 - `insecureEnableGroups: true` makes Dex read the `groups` claim, and `getUserInfo: true` merges the claims from Rancher's userinfo endpoint.
 
