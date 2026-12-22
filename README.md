@@ -1,6 +1,6 @@
 # example-dex
 
-[Dex](https://dexidp.io) is an OpenID Connect (OIDC) provider with no users of its own. It signs people in through another identity provider, using a plugin that Dex calls a connector, and issues its own tokens to the apps registered with it. This repository runs Dex in Rancher-managed Kubernetes clusters and places it between an identity provider (Rancher, or Google Workspace) and apps that need a login: NeuVector, OpenEverest and Epinio.
+[Dex](https://dexidp.io) is an OpenID Connect (OIDC) provider with no users of its own. It signs people in through another identity provider, using a plugin that Dex calls a [connector](https://dexidp.io/docs/connectors/), and issues its own tokens to the apps registered with it. This repository runs Dex in Rancher-managed Kubernetes clusters and places it between an identity provider (Rancher, or Google Workspace) and apps that need a login: NeuVector, OpenEverest and Epinio.
 
 The repository is Kubernetes-focused, with Helm values, plain manifests, Rancher Apps and Fleet. Every scenario keeps secrets out of Git, pins its chart and image versions, and runs Dex under the [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/) `restricted`.
 
@@ -46,7 +46,7 @@ sequenceDiagram
 
 *Figure 1. Dex holds Rancher's client secret and performs PKCE toward Rancher; the app only ever talks to Dex.*
 
-Dex offers two kinds of client, and each app uses the kind its code supports. They differ in where the code exchange happens:
+Each app uses one of the two kinds of client Dex offers, whichever its code supports. They differ in where the code exchange happens:
 
 | Property | Confidential client | Public client |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Scenarios [04](scenarios/04-neuvector) and [05](scenarios/05-openeverest) give e
 | Storage and RBAC | `kubernetes` storage for two replicas: CRDs and a ClusterRole | `memory`, one replica, no Kubernetes API access |
 | Configuration owner | One values file that several app teams change | Each app's team |
 
-Users get single sign-on across apps either way, from their Rancher session: Dex keeps no browser session of its own by default, so it sends each login to Rancher, which recognizes the signed-in user. A shared Dex means one `OIDCClient` and one secret to rotate, but one Dex outage stops logins to every app. It fits a cluster run by one platform team. A Dex per app fits apps run by different teams, or an app that must keep working while another app's Dex is changed.
+Users get single sign-on across apps either way, from their Rancher session: Dex keeps no browser session of its own by default ([`set.go`](https://github.com/dexidp/dex/blob/v2.46.1/pkg/featureflags/set.go)), so it sends each login to Rancher, which recognizes the signed-in user. A shared Dex means one `OIDCClient` and one secret to rotate, but one Dex outage stops logins to every app. It fits a cluster run by one platform team. A Dex per app fits apps run by different teams, or an app that must keep working while another app's Dex is changed.
 
 Epinio's own Dex is a poor shared Dex. Its chart writes `web.allowedOrigins` from the Rancher URL only and refuses a `web` key in `dex.extraConfig` ([`templates/dex.yaml`](https://github.com/epinio/helm-charts/blob/main/chart/epinio/templates/dex.yaml)), so browser apps such as OpenEverest cannot get CORS headers from it. Confidential clients such as NeuVector could use it through `dex.extraStaticClients`, but every change then goes through Epinio's chart and restarts Epinio's logins.
 
@@ -99,10 +99,10 @@ Every scenario was checked without a cluster with [`validation/validate.sh`](val
 
 Rancher cannot run on a workstation, so the script stands a second Dex in for Rancher's provider ([`validation/fake-rancher.yaml`](validation/fake-rancher.yaml)). Like Rancher, the stand-in refuses an authorization request without an S256 challenge, requires the client secret at its token endpoint, and returns groups in Rancher's principal format only when the `groups` scope is requested. That makes complete logins through each scenario's Dex possible without a cluster. The stand-in differs from Rancher in four ways:
 
-- Its authorization endpoint is `/oidc/auth`, not `/oidc/authorize`.
-- Its error messages are Dex's, such as `PKCE is required`, not Rancher's.
-- It does not model `OIDCClient.spec.scopes`.
-- It issues an `email` claim when asked, which Rancher never does.
+- The authorization endpoint is `/oidc/auth`, not `/oidc/authorize`.
+- Error messages are Dex's, such as `PKCE is required`, not Rancher's.
+- `OIDCClient.spec.scopes` is not modeled.
+- An `email` claim is issued when asked, which Rancher never does.
 
 The offline checks do not exercise ingress, certificates, DNS, Pod Security admission, Rancher's real provider, the apps' servers or Google. Three paths therefore also ran on a Harvester (RKE2) cluster managed by Rancher 2.15.3:
 
@@ -114,8 +114,8 @@ No login against a real Rancher provider was run for this repository. The closes
 
 ## Sources
 
-- Dex documentation: https://dexidp.io/docs/
-- Dex source, v2.46.1: https://github.com/dexidp/dex/tree/v2.46.1
+- Dex connectors: https://dexidp.io/docs/connectors/
+- Dex feature flags, v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/pkg/featureflags/set.go
 - Kubernetes Pod Security Standards: https://kubernetes.io/docs/concepts/security/pod-security-standards/
 - Rancher, Configure Rancher as an OIDC provider: https://documentation.suse.com/cloudnative/rancher-manager/v2.16/en/rancher-admin/users/authn-and-authz/configure-oidc-provider.html
 - Rancher OIDC provider source, v2.16.0: https://github.com/rancher/rancher/tree/v2.16.0/pkg/oidc/provider

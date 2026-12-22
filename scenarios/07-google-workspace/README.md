@@ -2,7 +2,7 @@
 
 This guide makes Google Workspace Dex's upstream identity provider, with group membership. Users sign in with their Workspace account, and Dex adds the Google groups they belong to as a `groups` claim. Apps map those groups to roles, as they map Rancher's groups in the other scenarios. Use it in place of Rancher as the upstream, or next to it as a second connector.
 
-Google's ID token carries no groups. Dex's Google connector reads them from the Admin SDK Directory API, as a service account that impersonates a Workspace user through domain-wide delegation. Most of this guide is that Google-side setup.
+Google's ID token carries no groups. [Dex's Google connector](https://dexidp.io/docs/connectors/google/) reads them from the [Admin SDK Directory API](https://developers.google.com/workspace/admin/directory/reference/rest/v1/groups/list), as a service account that impersonates a Workspace user through domain-wide delegation. Most of this guide is that Google-side setup.
 
 The file in this folder, [`dex-values.yaml`](dex-values.yaml), is the Dex chart configuration with the Google connector, the service account key mounted as a file, and the `login-check` test client.
 
@@ -37,7 +37,7 @@ In the Google Cloud console, in your project:
 
 1. Open **Google Auth Platform > Branding** and configure the consent screen if the project has none. Under **Audience**, choose **Internal**, so that only accounts of your Workspace can sign in.
 2. Open **Google Auth Platform > Clients** and click **Create client**. Choose the application type **Web application**, and add `https://dex.example.com/callback` under **Authorized redirect URIs**.
-3. Click **Create**, then copy the client ID and download the client secret. Google stores client secrets hashed and shows one in full only when it is created. To replace a lost one, click **Add Secret** on the client, switch Dex to the new secret, then disable and delete the old one.
+3. Click **Create**, then copy the client ID and download the client secret. [Google stores client secrets hashed](https://support.google.com/cloud/answer/15549257) and shows one in full only when it is created. To replace a lost one, click **Add Secret** on the client, switch Dex to the new secret, then disable and delete the old one.
 
 ## 2. Service account and Admin SDK
 
@@ -65,14 +65,14 @@ Delegate that scope only. Domain-wide delegation lets the service account act as
 
 ## 4. The impersonated user
 
-The service account calls the Directory API as a Workspace user. Choose one whose admin role allows reading groups, for example a dedicated user `dex-groups@example.com` with the **Groups Reader** admin role (**Account > Admin roles** in the Google Admin console), rather than a super administrator. Dex's configuration names that user per domain:
+The service account calls the Directory API as a Workspace user. Choose one whose admin role allows reading groups, for example a dedicated user `dex-groups@example.com` with the [**Groups Reader**](https://knowledge.workspace.google.com/admin/users/prebuilt-administrator-roles) admin role (**Account > Admin roles** in the Google Admin console), rather than a super administrator. Dex's configuration names that user per domain:
 
 ```yaml
 domainToAdminEmail:
   example.com: dex-groups@example.com
 ```
 
-`domainToAdminEmail` replaces the deprecated `adminEmail`, which Dex still accepts as the entry for `*`, any domain.
+`domainToAdminEmail` replaces the deprecated `adminEmail` ([`google.go`](https://github.com/dexidp/dex/blob/v2.46.1/connector/google/google.go)), which Dex still accepts as the entry for `*`, any domain.
 
 ## 5. Secrets
 
@@ -149,7 +149,7 @@ To keep Rancher as a second way in, add the `rancher` connector from [scenario 0
 
 ## Groups in apps
 
-Google groups reach apps as group email addresses, for example `platform-admins@example.com`. Use those strings where the other scenarios use Rancher's `github_team://...` principals: in NeuVector's `group_mapped_roles`, OpenEverest's `policy.csv`, and Epinio's `dex.rolesMapping`.
+Google groups reach apps as group email addresses, for example `platform-admins@example.com`. Use those strings where the other scenarios use Rancher's `github_team://...` principals: in NeuVector's `group_mapped_roles` ([scenario 04](../04-neuvector#6-groups-and-roles)), OpenEverest's `policy.csv` ([scenario 05](../05-openeverest#3-openeverest)), and Epinio's `dex.rolesMapping` ([scenario 06](../06-shared-dex#5-epinio)).
 
 ## Troubleshooting
 
@@ -184,6 +184,5 @@ Not run: a login with a real Workspace account, and the Directory API call that 
 - Google Workspace, perform domain-wide delegation of authority: https://developers.google.com/workspace/admin/directory/v1/guides/delegation
 - Admin SDK Directory API, groups.list: https://developers.google.com/workspace/admin/directory/reference/rest/v1/groups/list
 - Google Cloud, Manage OAuth clients (secrets shown once, rotation): https://support.google.com/cloud/answer/15549257
-- Google Developers Blog, usability and safety updates to Google Auth Platform: https://developers.googleblog.com/en/usability-and-safety-updates-to-google-auth-platform/
 - Google Cloud, Restrict service account usage (`iam.managed.disableServiceAccountKeyCreation`): https://docs.cloud.google.com/organization-policy/restrict-service-accounts
 - Google Workspace, pre-built administrator roles (Groups Reader): https://knowledge.workspace.google.com/admin/users/prebuilt-administrator-roles

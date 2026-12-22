@@ -2,7 +2,7 @@
 
 This guide runs the checks behind each scenario's Validation section on a workstation, without a cluster. [`validate.sh`](validate.sh) renders every chart with the scenario's values, builds the kustomizations, packs the Fleet bundles, and runs the pinned Dex image in podman with each scenario's configuration, including complete logins against a local stand-in for Rancher. The [reference](../docs/reference.md#validation-checks) lists what each check proves, and the [README](../README.md#validation) explains the stand-in and what the checks leave out.
 
-The following diagram shows the containers the script runs for one scenario.
+Figure 1 shows the containers the script runs for one scenario.
 
 ```mermaid
 flowchart LR
@@ -42,16 +42,15 @@ Contents: [Prerequisites](#prerequisites) · [Running the checks](#running-the-c
    validation/validate.sh dex
    ```
 
-3. To add the client-side dry runs, name a kubectl context whose cluster serves the CRDs the manifests use (Rancher's management cluster does):
+3. For the client-side dry runs, name a kubectl context whose cluster serves the CRDs the manifests use (Rancher's management cluster does):
 
    ```sh
    KUBE_CONTEXT=my-rancher validation/validate.sh render
    ```
 
-The script creates its containers and files in a temporary directory and removes them on exit. Every secret the containers see is a random value generated for the run; the one fixed value is the password of the stand-in's test user, `password`, from Dex's own examples.
+The script creates its containers and files in a temporary directory and removes them on exit. Every secret the containers see is a random value generated for the run; the one fixed value is the password of the stand-in's test user, `password`, from [Dex's own examples](https://github.com/dexidp/dex/blob/v2.46.1/config.yaml.dist).
 
 ## Sources
 
 - Fleet releases (CLI): https://github.com/rancher/fleet/releases
 - Dex configuration reference (`config.yaml.dist`), v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/config.yaml.dist
-- Dex feature flags, v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/pkg/featureflags/set.go

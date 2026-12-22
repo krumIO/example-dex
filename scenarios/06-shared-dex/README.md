@@ -53,9 +53,9 @@ Each value also goes to its app: NeuVector reads its secret from `oidcinitcfg.ya
 
 [`dex-values.yaml`](dex-values.yaml) differs from the single-app Dex of scenarios [04](../04-neuvector) and [05](../05-openeverest) in three ways:
 
-- The `kubernetes` storage type keeps signing keys, refresh tokens and logins in progress in custom resources. Two replicas then share one set of keys; with `memory`, each replica would sign with keys of its own and an app could fetch keys from the wrong one.
-- The values run two replicas, with a `PodDisruptionBudget` of one unavailable, because one Dex outage would now stop logins to three apps.
-- The values define three clients: `neuvector` (confidential), `openeverest` (public, with OpenEverest's origin in `web.allowedOrigins`), and `epinio` (confidential, for Epinio's Dex).
+- The [`kubernetes` storage type](https://dexidp.io/docs/configuration/storage/) keeps signing keys, refresh tokens and logins in progress in custom resources. Two replicas then share one set of keys; with `memory`, each replica would sign with keys of its own and an app could fetch keys from the wrong one.
+- Two replicas run, with a [`PodDisruptionBudget`](https://github.com/dexidp/helm-charts/blob/master/charts/dex/values.yaml) of one unavailable, because one Dex outage would now stop logins to three apps.
+- Three clients are defined: `neuvector` (confidential), `openeverest` (public, with OpenEverest's origin in `web.allowedOrigins`), and `epinio` (confidential, for Epinio's Dex).
 
 ```sh
 helm upgrade --install dex dex --repo https://charts.dexidp.io --version 0.26.0 \
@@ -74,7 +74,7 @@ Follow [scenario 04](../04-neuvector) and [scenario 05](../05-openeverest) witho
 
 ## 5. Epinio
 
-Epinio's server reads its Dex's issuer, endpoint and client secret from the Secret `dex-config`, which Epinio's chart renders together with Epinio's own static clients (`epinio-api`, `epinio-cli`, `epinio-ui`). For that reason, Epinio keeps that Dex, and [`epinio-values.yaml`](epinio-values.yaml) gives it one connector, to the shared Dex:
+Epinio's server [reads its Dex's issuer, endpoint and client secret](https://github.com/epinio/epinio/blob/main/internal/api/v1/middleware/authentication.go) from the Secret `dex-config`, which [Epinio's chart](https://github.com/epinio/helm-charts/tree/main/chart/epinio) renders together with Epinio's own static clients (`epinio-api`, `epinio-cli`, `epinio-ui`). For that reason, Epinio keeps that Dex, and [`epinio-values.yaml`](epinio-values.yaml) gives it one [`oidc` connector](https://dexidp.io/docs/connectors/oidc/), to the shared Dex:
 
 ```yaml
 dex:
@@ -129,9 +129,9 @@ The image Epinio's chart deploys, `ghcr.io/epinio/dex:v2.45.1-epinio-pkce`, is b
    curl -s https://dex.example.com/.well-known/openid-configuration | jq -r .issuer
    ```
 
-2. NeuVector and OpenEverest sign in, as in their own scenarios.
+2. NeuVector and OpenEverest sign in, as in the verification steps of [scenario 04](../04-neuvector#verification) and [scenario 05](../05-openeverest#verification).
 
-3. Epinio's CLI signs in through both Dex instances:
+3. Epinio's CLI ([`login.go`](https://github.com/epinio/epinio/blob/main/internal/cli/cmd/login.go)) signs in through both Dex instances:
 
    ```sh
    epinio login --oidc https://epinio.apps.example.com
@@ -166,7 +166,7 @@ Run on 2026-12-22 with [`validation/validate.sh`](../../validation):
 - `helm template` renders [`dex-values.yaml`](dex-values.yaml) with a `restricted` pod security context, and Epinio chart 1.14.5 with [`epinio-values.yaml`](epinio-values.yaml); the rendered `dex-config` Secret carries the `shared-dex` connector.
 - In podman, with storage switched to `memory` because `kubernetes` storage needs a cluster:
   - The shared Dex starts with its connector to a local stand-in for Rancher.
-  - The `neuvector` client signs in without PKCE, and the `openeverest` client with PKCE and no secret.
+  - `neuvector` signs in without PKCE, and `openeverest` with PKCE and no secret.
   - Epinio's Dex runs with Epinio's own image and the configuration Epinio's chart renders. A login with the `epinio-cli` client goes through Epinio's Dex, the shared Dex and the stand-in without an approval page, and the ID token from Epinio's Dex carries the stand-in's groups and the display name as `email`.
 
 Not run: the shared Dex with `kubernetes` storage and two replicas, Epinio's server, and a refresh of an Epinio CLI token through the chain.
@@ -178,5 +178,4 @@ Not run: the shared Dex with `kubernetes` storage and two replicas, Epinio's ser
 - Epinio Helm chart, `templates/dex.yaml` and `values.yaml`: https://github.com/epinio/helm-charts/tree/main/chart/epinio
 - Epinio server, Dex configuration from `dex-config`: https://github.com/epinio/epinio/blob/main/internal/api/v1/middleware/authentication.go
 - Epinio CLI, `epinio login --oidc`: https://github.com/epinio/epinio/blob/main/internal/cli/cmd/login.go
-- Epinio's Dex fork: https://github.com/epinio/dex
 - Dex chart `podDisruptionBudget` and `rbac` values: https://github.com/dexidp/helm-charts/blob/master/charts/dex/values.yaml

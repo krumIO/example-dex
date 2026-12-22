@@ -5,7 +5,7 @@ This guide turns on NeuVector's **Login with OpenID** with Rancher identities, t
 NeuVector offers two ways to sign in with a Rancher account, and they work differently:
 
 - **Rancher single sign-on.** Rancher's cluster menu links to NeuVector through Rancher's proxy, and NeuVector trusts the Rancher session. The chart enables it with `controller.ranchersso.enabled` and `global.cattle.url`, and no OIDC is involved. Rancher Apps sets both values; Fleet and Helm installs set them in the values ([step 5](#5-neuvector)).
-- **Login with OpenID.** The console's own URL offers **Login with OpenID**. Pointed straight at Rancher's provider, it fails. NeuVector 5.7.0 sends no PKCE challenge ([`auth.go`](https://github.com/neuvector/neuvector/blob/v5.7.0/share/auth/auth.go)), Rancher sends the browser back without a code, and the controller logs `OpenID Connect code not present`. Dex between them fixes that, because Dex uses PKCE toward Rancher and accepts NeuVector's plain confidential client.
+- **Login with OpenID.** The console's own URL offers **Login with OpenID**. Pointed straight at Rancher's provider, it fails. NeuVector 5.7.0 sends no PKCE challenge ([`auth.go`](https://github.com/neuvector/neuvector/blob/v5.7.0/share/auth/auth.go)), Rancher [sends the browser back without a code](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/authorize.go), and the controller logs `OpenID Connect code not present`. Dex between them fixes that, because Dex uses PKCE toward Rancher and accepts NeuVector's plain confidential client.
 
 The folders are Fleet bundles, and the same files work with Helm and kubectl:
 
@@ -96,7 +96,7 @@ staticClients:
       - https://neuvector.example.com/openId_auth
 ```
 
-`/openId_auth` is the console's OpenID callback. The client is confidential: NeuVector's controller exchanges the code server-side with the secret, and without PKCE, which Dex accepts. Dex keeps `memory` storage and one replica: NeuVector takes the ID token once and keeps its own session, so a Dex restart only interrupts logins in progress.
+`/openId_auth` is the console's [OpenID callback](https://github.com/neuvector/manager/blob/main/admin/src/main/scala/com/neu/api/authentication/OpenIdAuthApi.scala). The client is confidential: NeuVector's controller exchanges the code server-side with the secret, and without PKCE, which Dex accepts. Dex keeps `memory` storage and one replica: NeuVector takes the ID token once and keeps its own session, so a Dex restart only interrupts logins in progress.
 
 ```sh
 helm upgrade --install neuvector-dex dex --repo https://charts.dexidp.io --version 0.26.0 \
@@ -116,8 +116,8 @@ kubectl --context downstream run issuer-check --rm -it --restart=Never --image=c
 
 `200` means the controller can reach it; skip the rest of this step. A DNS error is common when the name exists only in a private or split-horizon zone that cluster DNS does not serve, such as a tailnet or a laptop's VPN. In that case point the name at the ingress controller for the controller pods only:
 
-1. Create a Service with a fixed ClusterIP in front of the ingress controller's HTTPS port. [`neuvector-config/service-dex-issuer.yaml`](neuvector-config/service-dex-issuer.yaml) does that for RKE2's Traefik with `10.43.0.44`, an address in the low band of RKE2's default service range, which Kubernetes keeps for addresses set by hand. Check that yours is free with `kubectl get ipaddresses`.
-2. Give the controller a `hostAliases` entry for the issuer's name and that address. The chart has no value for it, so [`neuvector/kustomize/kustomization.yaml`](neuvector/kustomize/kustomization.yaml) patches the `neuvector-controller-pod` Deployment. Fleet runs it as a post-render because [`neuvector/fleet.yaml`](neuvector/fleet.yaml) sets `kustomize.dir`; Fleet writes the chart's output to `fleet-manifests.yaml` and adds it to the kustomization's resources itself.
+1. Create a Service with a fixed ClusterIP in front of the ingress controller's HTTPS port. [`neuvector-config/service-dex-issuer.yaml`](neuvector-config/service-dex-issuer.yaml) does that for RKE2's Traefik with `10.43.0.44`, an address in the low band of RKE2's default service range, which [Kubernetes keeps for addresses set by hand](https://kubernetes.io/docs/concepts/services-networking/cluster-ip-allocation/). Check that yours is free with `kubectl get ipaddresses`.
+2. Give the controller a [`hostAliases`](https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/) entry for the issuer's name and that address. The chart has no value for it, so [`neuvector/kustomize/kustomization.yaml`](neuvector/kustomize/kustomization.yaml) patches the `neuvector-controller-pod` Deployment. Fleet runs it as a post-render because [`neuvector/fleet.yaml`](neuvector/fleet.yaml) sets `kustomize.dir`; Fleet writes the chart's output to `fleet-manifests.yaml` and adds it to the kustomization's resources itself ([`kustomize.go`](https://github.com/rancher/fleet/blob/v0.16.5/internal/helmdeployer/kustomize/kustomize.go)).
 
 The controller then meets the same Traefik route and certificate as a browser does. Nothing else in its `/etc/hosts` changes, so Rancher single sign-on, which uses `global.cattle.url`, is unaffected. Only the controller needs the entry; the manager relays the browser's callback to it.
 
@@ -160,7 +160,7 @@ EOF
 )
 ```
 
-`always_reload: true` re-applies the file every time the controller starts, so the Secret stays the source of truth.
+`always_reload: true` [re-applies the file](https://open-docs.neuvector.com/deploying/production/configmap) every time the controller starts, so the Secret stays the source of truth.
 
 Leave `neuvector-store-secret` alone. The controller creates it and rotates the keys in it; an `ExternalSecret` that overwrote it would leave the encrypted configuration backups unreadable. Back it up after the first start instead.
 
@@ -193,7 +193,7 @@ group_mapped_roles:
         - checkout
 ```
 
-`Default_Role: ""` gives users in no mapped group no access at all. Set it to `reader` to let every Rancher user look around.
+`Default_Role: ""` gives users in no mapped group no access at all. Set it to `reader` to give every Rancher user read-only access.
 
 ## Verification
 

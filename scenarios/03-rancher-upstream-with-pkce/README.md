@@ -1,6 +1,6 @@
 # How to authenticate apps with Rancher through Dex
 
-This guide connects Dex to Rancher's OIDC provider and registers apps with Dex, so that users sign in to those apps with their Rancher account and the apps receive the user's Rancher groups. It covers the four settings that make the chain work: PKCE between Dex and Rancher, the `groups` scope on Rancher's `OIDCClient`, the client type of each app, and CORS for apps that run in the browser.
+This guide connects Dex to [Rancher's OIDC provider](https://documentation.suse.com/cloudnative/rancher-manager/v2.16/en/rancher-admin/users/authn-and-authz/configure-oidc-provider.html) and registers apps with Dex, so that users sign in to those apps with their Rancher account and the apps receive the user's Rancher groups. It covers the four settings that make the chain work: PKCE between Dex and Rancher, the `groups` scope on Rancher's `OIDCClient`, the client type of each app, and CORS for apps that run in the browser.
 
 The files in this folder:
 
@@ -45,7 +45,7 @@ spec:
     - groups
 ```
 
-Without `spec.scopes`, Rancher lets a client ask only for `openid`, `profile` and `offline_access`, and rejects a request for `groups` with `invalid scope: groups`. Rancher's own form under **Users & Authentication > OIDC Apps** has no field for scopes, so create the client with kubectl, or add the field afterward with **Edit YAML**.
+Without `spec.scopes`, Rancher lets a client ask only for `openid`, `profile` and `offline_access`, and rejects a request for `groups` with `invalid scope: groups` ([provider source](https://github.com/rancher/rancher/tree/v2.16.0/pkg/oidc/provider)). Rancher's own form under **Users & Authentication > OIDC Apps** has [no field for scopes](https://github.com/rancher/dashboard/blob/master/shell/edit/management.cattle.io.oidcclient.vue), so create the client with kubectl, or add the field afterward with **Edit YAML**.
 
 ```sh
 kubectl --context rancher-local apply -f oidcclient.yaml
@@ -95,7 +95,7 @@ Dex reads both variables only when it starts. After a rotation (Rancher's `cattl
 
 ## 4. The Rancher connector
 
-The connector in [`values.yaml`](values.yaml):
+The [`oidc` connector](https://dexidp.io/docs/connectors/oidc/) in [`values.yaml`](values.yaml):
 
 ```yaml
 connectors:
@@ -118,7 +118,7 @@ connectors:
 - `clientID` and `clientSecret` are expanded from the environment. Dex does that in connector configuration while `DEX_EXPAND_ENV` is true, its default.
 - `redirectURI` must be Dex's issuer followed by `/callback`, and the same URL must be in the `OIDCClient`'s `redirectURIs`.
 - `pkceChallenge: S256` makes Dex send an S256 code challenge with every request to Rancher and the matching verifier with every token exchange. PKCE support in Dex's `oidc` connector dates from v2.45.0 ([dexidp/dex#3777](https://github.com/dexidp/dex/pull/3777)). Left empty, Dex would pick S256 from Rancher's discovery document; setting it removes that dependency.
-- `scopes` replaces Dex's default of `profile email`. Rancher issues no `email` claim, and an `OIDCClient` without `email` in `spec.scopes` refuses the request. Dex adds `openid` itself.
+- `scopes` replaces Dex's default of `profile email` ([`oidc.go`](https://github.com/dexidp/dex/blob/v2.46.1/connector/oidc/oidc.go)). Rancher issues no `email` claim, and an `OIDCClient` without `email` in `spec.scopes` refuses the request. Dex adds `openid` itself.
 - `insecureEnableGroups: true` makes Dex read the `groups` claim, and `getUserInfo: true` merges the claims from Rancher's userinfo endpoint.
 
 Rancher's group values are its group principal names, such as `github_team://<team ID>` or `github_org://<org ID>`, and Dex passes them on unchanged. Apps map these strings to roles, so use them verbatim. To list a user's principals with their display names, read the user's `UserAttribute` on Rancher's management cluster (the user ID is the `u-...` name in **Users & Authentication > Users**):
@@ -130,7 +130,7 @@ kubectl --context rancher-local get userattribute <user ID> \
 
 ## 5. App clients
 
-Give each server-side app a confidential client (`secretEnv`), and each browser app or CLI a public client (`public: true`) that uses PKCE. The [README](../../README.md#dex-between-rancher-and-apps) compares the two kinds. Toward Rancher, Dex stays a confidential client that uses PKCE whatever kind each app is.
+Give each server-side app a confidential client (`secretEnv`), and each browser app or CLI a public client (`public: true`) that uses PKCE, as the [IETF guidance for browser-based apps](https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/) recommends. The [README](../../README.md#dex-between-rancher-and-apps) compares the two kinds. Toward Rancher, Dex stays a confidential client that uses PKCE whatever kind each app is.
 
 The static clients in [`values.yaml`](values.yaml):
 
@@ -172,7 +172,7 @@ web:
     - Content-Type
 ```
 
-Dex applies these headers to its discovery, token, keys and userinfo endpoints. It always allows the request headers Accept, Accept-Language, Content-Language and Origin; a browser preflight that asks for any other header, such as `Content-Type: application/json`, gets HTTP 403 unless the header is listed here.
+Dex applies these headers to its discovery, token, keys and userinfo endpoints ([`router.go`](https://github.com/dexidp/dex/blob/v2.46.1/server/router/router.go)). It always allows the request headers Accept, Accept-Language, Content-Language and Origin; a browser preflight that asks for any other header, such as `Content-Type: application/json`, gets HTTP 403 unless the header is listed here.
 
 Rancher needs no CORS change for apps that sign in through Dex, because the browser never calls Rancher's endpoints from JavaScript; it only follows redirects. The provider itself sends no usable CORS headers ([`provider.go`](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/provider.go)). [`rancher-oidc-cors.yaml`](rancher-oidc-cors.yaml) adds them on `/oidc` with a Traefik `Middleware` and `IngressRoute`, for the rare app whose server holds the secret but whose browser code reads Rancher's keys or userinfo. It does not let a browser-only app sign in at Rancher directly, because Rancher still requires the client secret at its token endpoint, with or without PKCE.
 
@@ -186,7 +186,7 @@ helm upgrade --install dex dex --repo https://charts.dexidp.io --version 0.26.0 
 kubectl --context downstream -n dex rollout status deploy/dex
 ```
 
-Because the chart puts a checksum of the configuration on the pod, a change to `config` restarts Dex. A change to a Secret does not; restart Dex yourself after one.
+Because the [chart](https://github.com/dexidp/helm-charts/tree/master/charts/dex) puts a checksum of the configuration on the pod, a change to `config` restarts Dex. A change to a Secret does not; restart Dex yourself after one.
 
 ## Verification
 
@@ -257,11 +257,11 @@ Not run: a complete login against a real Rancher provider with these exact value
 ## Sources
 
 - Rancher OIDC provider documentation: https://documentation.suse.com/cloudnative/rancher-manager/v2.16/en/rancher-admin/users/authn-and-authz/configure-oidc-provider.html
-- Rancher `authorize.go`, `token.go` and `provider.go`, v2.16.0: https://github.com/rancher/rancher/tree/v2.16.0/pkg/oidc/provider
+- Rancher OIDC provider source, v2.16.0: https://github.com/rancher/rancher/tree/v2.16.0/pkg/oidc/provider
 - Rancher dashboard OIDC client form: https://github.com/rancher/dashboard/blob/master/shell/edit/management.cattle.io.oidcclient.vue
-- Dex OIDC connector: https://dexidp.io/docs/connectors/oidc/
-- Dex oidc connector source, v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/connector/oidc/oidc.go
-- Dex PKCE in the oidc connector, pull request 3777: https://github.com/dexidp/dex/pull/3777
+- Dex `oidc` connector: https://dexidp.io/docs/connectors/oidc/
+- Dex `oidc` connector source, v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/connector/oidc/oidc.go
+- Dex PKCE in the `oidc` connector, pull request 3777: https://github.com/dexidp/dex/pull/3777
 - Dex router with CORS, v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/server/router/router.go
 - Dex Helm chart: https://github.com/dexidp/helm-charts/tree/master/charts/dex
 - OAuth 2.0 for Browser-Based Applications (IETF draft): https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/

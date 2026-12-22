@@ -6,8 +6,8 @@ Three bundles do the work:
 
 | Bundle | Target cluster | Contents |
 | --- | --- | --- |
-| [`rancher/`](rancher) | Rancher's management cluster | Dex's `OIDCClient`, and a `PushSecret` that copies the secret Rancher generates into your secret store |
-| [`secrets/`](secrets) | Each downstream cluster | An `ExternalSecret` that builds the Secret `dex-rancher-oidc` from the secret store |
+| [`rancher/`](rancher) | Rancher's management cluster | Dex's `OIDCClient`, and a [`PushSecret`](https://external-secrets.io/latest/api/pushsecret/) that copies the secret Rancher generates into your secret store |
+| [`secrets/`](secrets) | Each downstream cluster | An [`ExternalSecret`](https://external-secrets.io/latest/api/externalsecret/) that builds the Secret `dex-rancher-oidc` from the secret store |
 | [`dex/`](dex) | Each downstream cluster | The Dex chart 0.26.0 with the values |
 
 Contents: [Prerequisites](#prerequisites) · [Secret flow](#secret-flow) · [1. Bundles in your Fleet repository](#1-bundles-in-your-fleet-repository) · [2. The management-cluster bundle](#2-the-management-cluster-bundle) · [3. The downstream bundles](#3-the-downstream-bundles) · [4. Order between bundles](#4-order-between-bundles) · [Verification](#verification) · [Rotation](#rotation) · [Removal](#removal) · [Validation](#validation) · [Sources](#sources)
@@ -76,14 +76,14 @@ Two settings protect the client ID from a bundle reinstall, which happens when a
 
 ## 3. The downstream bundles
 
-Create the `dex` GitRepo from [`gitrepos.yaml`](gitrepos.yaml) in the `fleet-default` workspace, with your repository URL and a cluster selector, then label the clusters that should run Dex:
+Create the `dex` [GitRepo](https://fleet.rancher.io/ref-gitrepo) from [`gitrepos.yaml`](gitrepos.yaml) in the `fleet-default` workspace, with your repository URL and a cluster selector, then label the clusters that should run Dex:
 
 ```sh
 kubectl --context rancher-local apply -f gitrepos.yaml
 kubectl --context rancher-local -n fleet-default label clusters.fleet.cattle.io <cluster> dex=true
 ```
 
-[`dex/fleet.yaml`](dex/fleet.yaml) pins the chart (`https://charts.dexidp.io`, `dex` 0.26.0) and sets `namespaceLabels`, so Fleet creates the `dex` namespace with the Pod Security labels before it installs the chart, and the admission controller enforces `restricted` on Dex's first pod. Bundle names are unique within a workspace; rename `dex` and `dex-secrets` if another GitRepo in the workspace uses those names.
+[`dex/fleet.yaml`](dex/fleet.yaml) ([reference](https://fleet.rancher.io/reference/ref-fleet-yaml)) pins the chart (`https://charts.dexidp.io`, `dex` 0.26.0) and sets `namespaceLabels`, so Fleet creates the `dex` namespace with the Pod Security labels before it installs the chart, and the admission controller enforces `restricted` on Dex's first pod. Bundle names are unique within a workspace; rename `dex` and `dex-secrets` if another GitRepo in the workspace uses those names.
 
 ## 4. Order between bundles
 
@@ -108,7 +108,7 @@ A bundle reports `Ready` when its resources are ready, so a Dex that cannot reac
 
 ## Rotation
 
-To rotate Rancher's client secret, annotate the `OIDCClient` on Rancher's management cluster. Rancher replaces the value under the same key, `client-secret-1`, and removes the annotation:
+To rotate Rancher's client secret, [annotate](https://documentation.suse.com/cloudnative/rancher-manager/v2.16/en/rancher-admin/users/authn-and-authz/configure-oidc-provider.html) the `OIDCClient` on Rancher's management cluster. Rancher replaces the value under the same key, `client-secret-1`, and removes the annotation:
 
 ```sh
 kubectl --context rancher-local annotate oidcclient dex cattle.io/oidc-client-secret-regenerate=client-secret-1
@@ -123,8 +123,7 @@ kubectl --context downstream -n dex rollout restart deploy/dex
 ## Removal
 
 1. Delete the `dex` GitRepo. Fleet uninstalls the `dex` and `dex-secrets` bundles from every cluster.
-2. If you no longer need the client, delete the `dex-oidc-client` GitRepo too. The kept `OIDCClient` remains on Rancher's management cluster.
-3. Delete the `OIDCClient` with kubectl: `kubectl --context rancher-local delete oidcclient dex`.
+2. If you no longer need the client, delete the `dex-oidc-client` GitRepo too. The kept `OIDCClient` remains on Rancher's management cluster; delete it with `kubectl --context rancher-local delete oidcclient dex`.
 
 ## Validation
 

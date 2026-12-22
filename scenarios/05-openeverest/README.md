@@ -2,7 +2,7 @@
 
 This guide gives OpenEverest (formerly Percona Everest) a single sign-on login with Rancher identities, through Dex, and grants OpenEverest roles by Rancher group.
 
-OpenEverest's UI runs the OIDC login in the browser, as a public client with PKCE: its OIDC settings have only an issuer URL, a client ID and scopes, with no place for a client secret. Rancher's provider requires a client secret at its token endpoint, PKCE or not, so OpenEverest cannot sign in at Rancher directly; it gets `invalid client_secret` at the callback. Dex keeps Rancher's secret on the server side and offers OpenEverest the public PKCE client it expects.
+OpenEverest's UI runs the OIDC login in the browser, as a public client with PKCE: its OIDC settings have only an issuer URL, a client ID and scopes, with no place for a client secret. Rancher's provider [requires a client secret at its token endpoint](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/token.go), PKCE or not, so OpenEverest cannot sign in at Rancher directly; it gets `invalid client_secret` at the callback. Dex keeps Rancher's secret on the server side and offers OpenEverest the public PKCE client it expects.
 
 The files in this folder:
 
@@ -86,7 +86,7 @@ staticClients:
 
 - `public: true`: the client has no secret; Dex requires the exact redirect URI instead, and OpenEverest proves the login with PKCE.
 - `redirectURIs`: OpenEverest's sign-in callback is `<EVEREST_URL>/login-callback`, and its sign-out redirect is `<EVEREST_URL>`.
-- `web.allowedOrigins`: OpenEverest's UI fetches Dex's discovery document and keys and posts to Dex's token endpoint from `https://everest.example.com`, so Dex must send CORS headers for that origin. `Content-Type` is listed so that a preflight asking for it is not refused.
+- `web.allowedOrigins` ([`router.go`](https://github.com/dexidp/dex/blob/v2.46.1/server/router/router.go)): OpenEverest's UI fetches Dex's discovery document and keys and posts to Dex's token endpoint from `https://everest.example.com`, so Dex must send CORS headers for that origin. `Content-Type` is listed so that a preflight asking for it is not refused.
 
 Install Dex:
 
@@ -112,7 +112,7 @@ server:
       g, github_team://TEAM_ID, role:admin
 ```
 
-Ask for the `groups` scope: OpenEverest's default is `openid profile email`, and without `groups` its RBAC has only the user's subject to match. Dex's subject is an opaque string derived from the Rancher user ID and the connector, so policies keyed on groups are easier to read and keep. Keep `g, admin, role:admin` so that the built-in `admin` account stays a break-glass login.
+Ask for the `groups` scope, because [OpenEverest's default](https://github.com/openeverest/everest-doc/blob/main/docs/administer/Idp_groups_integration.md) is `openid profile email`, and without `groups` its RBAC has only the user's subject to match. Dex's subject is an opaque string derived from the Rancher user ID and the connector, so policies keyed on groups are easier to read and keep. Keep `g, admin, role:admin` so that the built-in `admin` account stays a break-glass login.
 
 For a new install, these values are enough:
 
@@ -122,7 +122,7 @@ helm upgrade --install everest-core openeverest --repo https://openeverest.io/he
 ```
 
 > [!WARNING]
-> On an existing install, `server.oidc` and `server.rbac` change nothing. The chart renders the ConfigMaps `everest-settings` and `everest-rbac` only when `.Release.IsInstall` is true, and keeps them afterward with `helm.sh/resource-policy: keep`, so `helm upgrade` and Fleet leave them as they are.
+> On an existing install, `server.oidc` and `server.rbac` change nothing. The [chart](https://github.com/openeverest/helm-charts) renders the ConfigMaps `everest-settings` and `everest-rbac` only when `.Release.IsInstall` is true, and keeps them afterward with `helm.sh/resource-policy: keep`, so `helm upgrade` and Fleet leave them as they are.
 
 On an existing install, change the settings in the cluster instead:
 
@@ -203,7 +203,6 @@ Not run: OpenEverest itself. Its OIDC behavior here comes from its [documentatio
 
 - OpenEverest SSO documentation: https://github.com/openeverest/everest-doc/blob/main/docs/security/sso_idp_integration.md
 - OpenEverest groups in RBAC: https://github.com/openeverest/everest-doc/blob/main/docs/administer/Idp_groups_integration.md
-- OpenEverest source, v1.18.0: https://github.com/openeverest/openeverest/tree/v1.18.0
 - OpenEverest Helm chart: https://github.com/openeverest/helm-charts
 - Rancher `token.go` (client secret check), v2.16.0: https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/token.go
 - Dex router with CORS, v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/server/router/router.go

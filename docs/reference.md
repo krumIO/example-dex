@@ -29,13 +29,13 @@ The manifests use these names, and each one must be replaced before anything is 
 
 | Placeholder | Meaning |
 | --- | --- |
-| `rancher.example.com` | Your Rancher server URL. Rancher's issuer is `https://rancher.example.com/oidc`. |
+| `rancher.example.com` | The Rancher server URL. Rancher's issuer is `https://rancher.example.com/oidc`. |
 | `dex.example.com` | Dex's host name in scenarios [01](../scenarios/01-deploy-from-rancher-apps), [02](../scenarios/02-deploy-with-fleet), [03](../scenarios/03-rancher-upstream-with-pkce), [06](../scenarios/06-shared-dex) and [07](../scenarios/07-google-workspace). |
 | `neuvector-dex.example.com`, `everest-dex.example.com` | The dedicated Dex instances of scenarios [04](../scenarios/04-neuvector) and [05](../scenarios/05-openeverest). |
 | `neuvector.example.com`, `everest.example.com` | NeuVector's console and OpenEverest's UI. |
 | `apps.example.com` | Epinio's domain: its API at `epinio.apps.example.com`, its own Dex at `auth.apps.example.com`. |
-| `github_team://TEAM_ID` | A Rancher group principal; [scenario 03](../scenarios/03-rancher-upstream-with-pkce#4-the-rancher-connector) shows how to list yours. |
-| `secret-store`, `secret-store-write` | Your `ClusterSecretStore` names, for reading and for `PushSecret`. |
+| `github_team://TEAM_ID` | A Rancher group principal; [scenario 03](../scenarios/03-rancher-upstream-with-pkce#4-the-rancher-connector) shows how to list a user's group principals. |
+| `secret-store`, `secret-store-write` | The `ClusterSecretStore` names, for reading and for `PushSecret`. |
 | `c-xxxxx`, `client-xxxxxxxxxx` | A Rancher cluster ID and a Rancher-generated OIDC client ID. |
 | `10.43.0.44`, `10.43.0.45` | Fixed ClusterIPs in RKE2's default service range, for scenarios [04](../scenarios/04-neuvector) and [05](../scenarios/05-openeverest). |
 
@@ -63,7 +63,7 @@ The manifests use these names, and each one must be replaced before anything is 
 | Epinio Helm chart | `epinio` 1.14.5 from `https://epinio.github.io/helm-charts` | Deploys `ghcr.io/epinio/dex:v2.45.1-epinio-pkce`, upstream Dex code: its binary reports `vcs.revision` `c6793dd2` of epinio/dex, whose tree is identical to dexidp/dex `master` at `a4136db3` (2026-03-09), an ancestor of v2.46.0. It includes the `oidc` connector's PKCE support from v2.45.0 ([dexidp/dex#3777](https://github.com/dexidp/dex/pull/3777)). | [chart repository](https://github.com/epinio/helm-charts), [build commit](https://github.com/epinio/dex/commit/c6793dd26f274f220504719a456f2372fce2c5dc) |
 | NeuVector chart (Rancher) | `neuvector` and `neuvector-crd` 110.0.5+up2.12.0 for Rancher 2.15; 111.0.0+up2.12.0 for Rancher 2.16 | NeuVector 5.7.0. OCI: `oci://registry.suse.com/rancher/catalog/neuvector`. | [charts.rancher.io index](https://charts.rancher.io/index.yaml) |
 | OpenEverest Helm chart | `openeverest` 1.18.0 from `https://openeverest.io/helm-charts/` | OpenEverest 1.18.0. | [chart index](https://openeverest.io/helm-charts/index.yaml) |
-| Fleet | v0.16 (Rancher 2.15), v0.17 (Rancher 2.16) | The bundles were packed with the v0.16.5 CLI and deployed by Fleet v0.16.3. | [releases](https://github.com/rancher/fleet/releases) |
+| Fleet | v0.16 (Rancher 2.15), v0.17 (Rancher 2.16) | The bundles were packed with the v0.16.5 CLI and deployed by Fleet v0.16.3. | [releases](https://github.com/rancher/fleet/releases), [`fleet.yaml` reference](https://fleet.rancher.io/reference/ref-fleet-yaml) |
 | External Secrets API | `external-secrets.io/v1` (`ExternalSecret`), `v1alpha1` (`PushSecret`) | The API versions served by External Secrets 1.x. | [API reference](https://external-secrets.io/latest/api/externalsecret/) |
 
 ## Rancher OIDC provider
@@ -105,8 +105,8 @@ The manifests use these names, and each one must be replaced before anything is 
 
 | App | Client type | PKCE from the app | CORS on the issuer | Groups | Server-side issuer requests | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| NeuVector 5.7.0 | Confidential, `Client_Secret` | No: the authorization URL is `cfg.AuthCodeURL(state)`, without a challenge | No | `Group_Claim: groups`, `group_mapped_roles` | Discovery, keys and token endpoint, at controller start and at each login; checks `iss` against `Issuer` | [`auth.go`](https://github.com/neuvector/neuvector/blob/v5.7.0/share/auth/auth.go); callback path `openId_auth` in [`OpenIdAuthApi.scala`](https://github.com/neuvector/manager/blob/main/admin/src/main/scala/com/neu/api/authentication/OpenIdAuthApi.scala) |
-| OpenEverest 1.18.0 | Public: the settings hold `issuerUrl`, `clientId` and `scopes`, and no secret | Yes | Yes, the UI calls the issuer from the browser | Casbin policy `g, <group>, role:<role>` | Discovery at server start (the server does not start without it), then keys; accepts only ID tokens, at most 5 minutes old, with `aud` equal to `clientId` | [`settings.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/pkg/common/settings.go), [`idtoken.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/pkg/oidc/idtoken.go), [`everest.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/internal/server/everest.go) |
+| NeuVector 5.7.0 | Confidential, `Client_Secret` | No: the authorization URL is `cfg.AuthCodeURL(state)`, without a challenge | No | `Group_Claim: groups`, `group_mapped_roles` | Discovery, keys and token endpoint, at controller start and at each login; checks `iss` against `Issuer` | [`auth.go`](https://github.com/neuvector/neuvector/blob/v5.7.0/share/auth/auth.go); callback path `openId_auth` in [`OpenIdAuthApi.scala`](https://github.com/neuvector/manager/blob/main/admin/src/main/scala/com/neu/api/authentication/OpenIdAuthApi.scala); [`oidcinitcfg.yaml`](https://open-docs.neuvector.com/deploying/production/configmap) |
+| OpenEverest 1.18.0 | Public: the settings hold `issuerUrl`, `clientId` and `scopes`, and no secret | Yes | Yes, the UI calls the issuer from the browser | Casbin policy `g, <group>, role:<role>` | Discovery at server start (the server does not start without it), then keys; accepts only ID tokens, at most 5 minutes old, with `aud` equal to `clientId` | [`settings.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/pkg/common/settings.go), [`idtoken.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/pkg/oidc/idtoken.go), [`everest.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/internal/server/everest.go), [SSO documentation](https://github.com/openeverest/everest-doc/blob/main/docs/security/sso_idp_integration.md) |
 | Epinio 1.14.5 | Its own Dex, deployed by its chart | Not applicable | Its Dex allows the Rancher URL only, and the chart refuses `web` in `dex.extraConfig` | `dex.rolesMapping` by connector ID and group ID | Its own Dex, in-cluster | [`templates/dex.yaml`](https://github.com/epinio/helm-charts/blob/main/chart/epinio/templates/dex.yaml) |
 
 ## Google connector
@@ -122,29 +122,29 @@ The manifests use these names, and each one must be replaced before anything is 
 
 ## Error messages
 
-| Message | Emitted by | Meaning |
-| --- | --- | --- |
-| `challenge_method not supported, only S256 is supported` | Rancher `/oidc/authorize` | The request had no PKCE challenge, or a `plain` one. |
-| `missing code_challenge` | Rancher `/oidc/authorize` | `code_challenge_method=S256` without a challenge. |
-| `invalid scope: groups` | Rancher `/oidc/authorize` | The `OIDCClient` has no `groups` in `spec.scopes`, or has `spec.scopes` without the requested scope. |
-| `redirect_uri is not registered` | Rancher `/oidc/authorize` | Dex's callback URL is missing from `spec.redirectURIs`. |
-| `invalid client_secret` | Rancher `/oidc/token` | Wrong, missing or rotated client secret. |
-| `OpenID Connect code not present` | NeuVector controller | Rancher redirected back without a code, typically because NeuVector sent no PKCE. |
-| `failed to open all connectors (1/1)` | Dex at start | Dex cannot reach the upstream's discovery document (DNS, TLS, network); the pod restarts. |
-| `Unregistered redirect_uri.` | Dex `/auth` | The app's redirect URI is not in its static client's `redirectURIs`. |
-| `Name field is required for a client` | Dex at start | A static client without `name`. |
-| `failed to get OIDC provider config` | OpenEverest server at start | The server cannot fetch the issuer's discovery document; it exits. |
-| `SSO is disabled because the OIDC settings are invalid` | OpenEverest server at start | The discovery document has no `jwks_uri`, or `clientId` is empty; password login still works. |
+| Message | Source component | Meaning | Source |
+| --- | --- | --- | --- |
+| `challenge_method not supported, only S256 is supported` | Rancher `/oidc/authorize` | The request had no PKCE challenge, or a `plain` one. | [`authorize.go`](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/authorize.go) |
+| `missing code_challenge` | Rancher `/oidc/authorize` | `code_challenge_method=S256` without a challenge. | [`authorize.go`](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/authorize.go) |
+| `invalid scope: groups` | Rancher `/oidc/authorize` | The `OIDCClient` has no `groups` in `spec.scopes`, or has `spec.scopes` without the requested scope. | [`authorize.go`](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/authorize.go) |
+| `redirect_uri is not registered` | Rancher `/oidc/authorize` | Dex's callback URL is missing from `spec.redirectURIs`. | [`authorize.go`](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/authorize.go) |
+| `invalid client_secret` | Rancher `/oidc/token` | Wrong, missing or rotated client secret. | [`token.go`](https://github.com/rancher/rancher/blob/v2.16.0/pkg/oidc/provider/token.go) |
+| `OpenID Connect code not present` | NeuVector controller | Rancher redirected back without a code, typically because NeuVector sent no PKCE. | [`auth.go`](https://github.com/neuvector/neuvector/blob/v5.7.0/share/auth/auth.go) |
+| `failed to open all connectors (1/1)` | Dex at start | Dex cannot reach the upstream's discovery document (DNS, TLS, network); the pod restarts. | observed in a cluster ([scenario 01](../scenarios/01-deploy-from-rancher-apps#validation)) |
+| `Unregistered redirect_uri.` | Dex `/auth` | The app's redirect URI is not in its static client's `redirectURIs`. | [`authflow/request.go`](https://github.com/dexidp/dex/blob/v2.46.1/server/authflow/request.go) |
+| `Name field is required for a client` | Dex at start | A static client without `name`. | [`serve.go`](https://github.com/dexidp/dex/blob/v2.46.1/cmd/dex/serve.go) |
+| `failed to get OIDC provider config` | OpenEverest server at start | The server cannot fetch the issuer's discovery document; it exits. | [`everest.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/internal/server/everest.go) |
+| `SSO is disabled because the OIDC settings are invalid` | OpenEverest server at start | The discovery document has no `jwks_uri`, or `clientId` is empty; password login still works. | [`everest.go`](https://github.com/openeverest/openeverest/blob/v1.18.0/internal/server/everest.go) |
 
 ## Validation checks
 
-What [`validation/validate.sh`](../validation/validate.sh) checks, and what each check proves. [`validation/README.md`](../validation/README.md) explains how to run it.
+This table lists what [`validation/validate.sh`](../validation/validate.sh) checks and what each check proves. [`validation/README.md`](../validation/README.md) explains how to run it.
 
 | Check | Evidence |
 | --- | --- |
 | `helm template` with each Dex values file | The values render with chart 0.26.0; the image is pinned by digest; the pod has the `restricted` security settings (`runAsNonRoot`, `RuntimeDefault` seccomp, no privilege escalation, all capabilities dropped, allowed volume types). |
 | `helm template` of NeuVector, OpenEverest and Epinio | Those values render with the pinned chart versions and produce the settings the scenarios rely on (`everest-settings`, `everest-rbac`, Epinio's `dex-config` connector). |
-| `kustomize build` over chart output | The `hostAliases` post-renders of scenarios [04](../scenarios/04-neuvector) and [05](../scenarios/05-openeverest) apply to the right Deployments, arranged the way Fleet arranges them (`fleet-manifests.yaml` first in `resources`). |
+| `kustomize build` over chart output | The `hostAliases` post-renders of scenarios [04](../scenarios/04-neuvector) and [05](../scenarios/05-openeverest) apply to the right Deployments, arranged the way [Fleet arranges them](https://github.com/rancher/fleet/tree/v0.16.5/internal/helmdeployer) (`fleet-manifests.yaml` first in `resources`). |
 | `fleet apply -o -` | Each `fleet.yaml` parses and packs into a bundle. |
 | `kubectl apply --dry-run=client` | Each plain manifest is valid for the API versions a cluster serves (only with `KUBE_CONTEXT`). |
 | `dex serve` in podman | Each configuration, as the chart renders it, starts under the pod's restrictions (UID 1001, read-only root filesystem with `/tmp` writable, no capabilities), with connector failures and unknown configuration keys made fatal. The discovery document names the expected issuer and endpoints. |
@@ -155,12 +155,10 @@ To run a scenario's configuration in podman, the script changes three things and
 
 ## Sources
 
-- Dex v2.46.1 source: https://github.com/dexidp/dex/tree/v2.46.1 (`connector/oidc/oidc.go`, `connector/google/google.go`, `cmd/dex/config.go`, `cmd/docker-entrypoint/main.go`, `pkg/featureflags/set.go`, `server/router/router.go`, `storage/storage.go`, `config.yaml.dist`)
 - Dex pull request 3777, PKCE in the oidc connector: https://github.com/dexidp/dex/pull/3777
 - Dex releases: https://github.com/dexidp/dex/releases
 - Dex Google connector: https://dexidp.io/docs/connectors/google/
 - Dex storage: https://dexidp.io/docs/configuration/storage/
-- Rancher v2.16.0 OIDC provider source: https://github.com/rancher/rancher/tree/v2.16.0/pkg/oidc/provider
 - Rancher `OIDCClient` type, v2.16.0: https://github.com/rancher/rancher/blob/v2.16.0/pkg/apis/management.cattle.io/v3/oidc_provider_types.go
 - Rancher feature flags, v2.16.0: https://github.com/rancher/rancher/blob/v2.16.0/pkg/features/feature.go
 - Rancher OIDC provider documentation: https://documentation.suse.com/cloudnative/rancher-manager/v2.16/en/rancher-admin/users/authn-and-authz/configure-oidc-provider.html
@@ -168,7 +166,6 @@ To run a scenario's configuration in podman, the script changes three things and
 - NeuVector v5.7.0 OIDC client: https://github.com/neuvector/neuvector/blob/v5.7.0/share/auth/auth.go
 - NeuVector manager OpenID callback: https://github.com/neuvector/manager/blob/main/admin/src/main/scala/com/neu/api/authentication/OpenIdAuthApi.scala
 - NeuVector configuration with ConfigMaps and Secrets: https://open-docs.neuvector.com/deploying/production/configmap
-- OpenEverest v1.18.0 source: https://github.com/openeverest/openeverest/tree/v1.18.0 (`pkg/common/settings.go`, `pkg/oidc/idtoken.go`, `internal/server/everest.go`)
 - OpenEverest SSO documentation: https://github.com/openeverest/everest-doc/blob/main/docs/security/sso_idp_integration.md
 - Epinio Helm chart: https://github.com/epinio/helm-charts
 - Epinio's Dex fork: https://github.com/epinio/dex
@@ -183,3 +180,4 @@ To run a scenario's configuration in podman, the script changes three things and
 - Epinio's Dex build commit: https://github.com/epinio/dex/commit/c6793dd26f274f220504719a456f2372fce2c5dc
 - Rancher OIDC client controller, v2.16.0: https://github.com/rancher/rancher/blob/v2.16.0/pkg/controllers/management/oidcprovider/controller.go
 - Rancher OIDC provider package in v2.12.0: https://github.com/rancher/rancher/tree/v2.12.0/pkg/oidc/provider
+- Dex `authflow/request.go` and `serve.go`, v2.46.1: https://github.com/dexidp/dex/blob/v2.46.1/server/authflow/request.go, https://github.com/dexidp/dex/blob/v2.46.1/cmd/dex/serve.go

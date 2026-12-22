@@ -52,7 +52,7 @@ In the UI, the same result is **Cluster > Projects/Namespaces > Create Namespace
 
 ## 3. Registration in Rancher
 
-Dex signs in at Rancher as an OIDC client. Create the client on Rancher's management cluster with [`oidcclient.yaml`](oidcclient.yaml), which lists Dex's callback and the `groups` scope:
+Dex signs in at Rancher as an [OIDC client](https://documentation.suse.com/cloudnative/rancher-manager/v2.16/en/rancher-admin/users/authn-and-authz/configure-oidc-provider.html). Create the client on Rancher's management cluster with [`oidcclient.yaml`](oidcclient.yaml), which lists Dex's callback and the `groups` scope:
 
 ```sh
 kubectl --context rancher-local apply -f oidcclient.yaml
@@ -82,7 +82,7 @@ The values mount this Secret with a non-optional `envFrom`, so Dex's pod waits i
 1. Go to **Apps > Charts** and search for `dex`. The chart from the `dex` repository is described as "OpenID Connect (OIDC) identity and OAuth 2.0 provider with pluggable connectors".
 2. Open it, check that the version is **0.26.0**, and click **Install**.
 3. On the first page of the wizard, set **Namespace** to `dex`, the namespace from step 2, and **Name** to `dex`. Click **Next**.
-4. The second page is a YAML editor filled with the chart's default values. Change these keys in place, copying each new value from [`values.yaml`](values.yaml):
+4. On the second page, a YAML editor that holds the [chart's defaults](https://github.com/dexidp/helm-charts/tree/master/charts/dex), change these keys in place, copying each new value from [`values.yaml`](values.yaml):
 
    | Key | Chart default | New value |
    | --- | --- | --- |
@@ -112,22 +112,25 @@ helm upgrade --install dex dex --repo https://charts.dexidp.io --version 0.26.0 
 
 ## Verification
 
-Rancher marks the app **Deployed** as soon as Helm returns, which can be before Dex is ready. Check the pod and Dex itself:
+Rancher marks the app **Deployed** as soon as Helm returns, which can be before Dex is ready, so check Dex itself.
 
-```sh
-kubectl --context downstream -n dex rollout status deploy/dex
-curl -s https://dex.example.com/.well-known/openid-configuration | jq -r .issuer
-```
+1. Wait for the pod and read the issuer from Dex's discovery document:
 
-Expected: `deployment "dex" successfully rolled out`, then `https://dex.example.com`.
+   ```sh
+   kubectl --context downstream -n dex rollout status deploy/dex
+   curl -s https://dex.example.com/.well-known/openid-configuration | jq -r .issuer
+   ```
 
-Then confirm that Dex sends Rancher a PKCE challenge, with the commands in [scenario 03, verification step 2](../03-rancher-upstream-with-pkce#verification), and sign in once with the `login-check` client:
+   Expected: `deployment "dex" successfully rolled out`, then `https://dex.example.com`.
 
-```sh
-python3 ../../tools/login-check.py --issuer https://dex.example.com
-```
+2. Confirm that Dex sends Rancher a PKCE challenge, with the commands in [scenario 03, verification step 2](../03-rancher-upstream-with-pkce#verification).
+3. Sign in once with the `login-check` client:
 
-Open the URL it prints in a browser on the same machine, sign in to Rancher if asked, and check that the printed claims include `groups`.
+   ```sh
+   python3 ../../tools/login-check.py --issuer https://dex.example.com
+   ```
+
+4. Open the URL it prints in a browser on the same machine, sign in to Rancher if asked, and check that the printed claims include `groups`.
 
 ## Troubleshooting
 
